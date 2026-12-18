@@ -150,7 +150,7 @@ window.addEventListener("hashchange", route);
 /* ---------------- board ---------------- */
 const COLUMNS = [
   { title: "Awaiting lab", hint: "Asleep until the lab sends results.", steps: ["TESTS_ORDERED"] },
-  { title: "Awaiting doctor", hint: "Nothing reaches the patient until the doctor signs.", steps: ["AWAITING_DOCTOR_REVIEW"] },
+  { title: "Awaiting doctor", hint: "Nothing reaches the patient until the doctor signs or replies.", steps: ["AWAITING_DOCTOR_REVIEW", "AWAITING_DOCTOR_FOLLOW_UP"] },
   { title: "On treatment", hint: "Asleep until the patient's next check-in.", steps: ["TREATMENT_ACTIVE"] },
   { title: "Needs attention", hint: "Escalated to the doctor, or interrupted mid-step.", steps: ["ESCALATED", "INTAKE", "RESULTS_RECEIVED", "DOCTOR_APPROVED", "FOLLOW_UP_DUE"] },
   { title: "Closed", hint: "Pathway completed.", steps: ["COMPLETED"] },
@@ -170,7 +170,7 @@ async function renderBoard() {
   $("activity").innerHTML = activityHTML(rows);
   $("activity").querySelectorAll("li[data-id]").forEach(li => li.onclick = () => { location.hash = li.dataset.id; });
   const open = rows.filter(r => r.current_step !== "COMPLETED").length;
-  const waitingDoc = rows.filter(r => r.current_step === "AWAITING_DOCTOR_REVIEW");
+  const waitingDoc = rows.filter(r => ["AWAITING_DOCTOR_REVIEW", "AWAITING_DOCTOR_FOLLOW_UP"].includes(r.current_step));
   const longest = waitingDoc.map(r => r.since).sort()[0];
   $("board-line").textContent = rows.length
     ? `${open} open case${open === 1 ? "" : "s"}` + (waitingDoc.length ? ` · ${waitingDoc.length} waiting for the doctor, longest ${ago(longest)}` : "") +
@@ -228,9 +228,9 @@ async function renderCase() {
 }
 function renderAction(st) {
   const step = st.current_step, gate = GATE[step], box = $("action");
-  const go = (href, label) => `<a class="btn wide" href="${href}">${label}</a>`;
-  if (gate === "results") box.innerHTML = `<div class="from">Waiting for</div><h3>The lab</h3><p class="lede">The coordinator is asleep until the lab sends results for: ${esc((st.tests_ordered || []).join(", "))}.</p>${go("/lab#" + current, "Open the lab screen →")}`;
-  else if (gate === "doctor") box.innerHTML = `<div class="from">Waiting for</div><h3>The doctor's sign-off</h3><p class="lede">Findings and a summary are with the doctor. The patient has not been told anything.</p>${go("/doctor#" + current, "Open the doctor's queue →")}`;
+  if (gate === "results") box.innerHTML = `<div class="from">Waiting for</div><h3>The lab</h3><p class="lede">The coordinator is asleep until the lab sends results for: ${esc((st.tests_ordered || []).join(", "))}.</p><p class="lede">The lab sends them from its own screen.</p>`;
+  else if (gate === "doctor") box.innerHTML = `<div class="from">Waiting for</div><h3>The doctor's sign-off</h3><p class="lede">Findings and a summary are with the doctor. The patient has not been told anything.</p><p class="lede">The doctor sees it in their own queue.</p>`;
+  else if (gate === "followup") { const p = st.pending_follow_up || {}; box.innerHTML = `<div class="from">Waiting for</div><h3>The doctor's reply to the check-in</h3><p class="lede">The coordinator assessed the check-in and drafted a reply for the doctor. Nothing has been sent to the patient${p.urgent ? " except the fixed safety message, because a warning sign may have been reported" : ""}.</p><p class="lede">The doctor sees it in their own queue.</p>`; }
   else if (gate === "checkin") box.innerHTML = `<div class="from">Waiting for</div><h3>The patient's check-in</h3><p class="lede">${esc(pw(st.pathway_id)?.follow_up_plan || "")} The patient checks in from their own page.</p><a class="btn wide" target="_blank" rel="noopener" href="${link?.path || "#"}">Open the patient's page ↗</a>`;
   else if (step === "ESCALATED") { const a = (st.doctor_alerts || []).slice(-1)[0]; box.innerHTML = `<div class="from">Doctor alerted</div><h3>Handed back to the doctor</h3><p class="lede">${esc(a?.summary || "A warning sign was reported.")}</p><p class="lede">The coordinator takes no further action on this file.</p>`; }
   else if (step === "COMPLETED") box.innerHTML = `<div class="from">File closed</div><h3>Pathway completed</h3><p class="lede">Nothing left to wait for.</p>`;
@@ -285,7 +285,8 @@ $("btn-create").onclick = async () => {
     await flow.ready;
     const r = await postJSON("/api/cases", body);
     await flow.finish(r.error);
-    await new Promise(res => setTimeout(res, 1800));     // a moment to see what the agents did
+    if (r.linked) $("admit-flow").insertAdjacentHTML("beforeend", `<div class="okay">Linked to registered patient: this email belongs to a patient account, so they will see this case when they log in. Please confirm the patient's identity in person.</div>`);
+    await new Promise(res => setTimeout(res, r.linked ? 3500 : 1800));     // a moment to see what the agents did
     busy = false; location.hash = r.session_id;
     if (r.error) setTimeout(() => { $("run-err").textContent = friendly(r.error); }, 300);
   } catch (e) { if (flow) await flow.finish(e.message); $("create-err").textContent = e.message; }

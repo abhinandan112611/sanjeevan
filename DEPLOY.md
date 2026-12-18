@@ -65,8 +65,8 @@ the project folder (`C:\projects\care-pathway-agent\care-pathway-agent`).
    copy cloudrun.env.example.yaml cloudrun.env.yaml
    notepad cloudrun.env.yaml
    ```
-   Fill in your Gemini key, the Supabase URI from Part A, and a `DEMO_PASSWORD` (letters
-   and numbers). This file is ignored by Git and is not uploaded with the code.
+   Fill in your Gemini key, the Supabase URI from Part A, and a `SESSION_SECRET` (a long
+   random value of letters and numbers). Leave `DEV_MODE: "false"`. This file is ignored by Git and is not uploaded with the code.
 2. Deploy:
    ```
    gcloud run deploy care-pathway --source . --region asia-south1 --allow-unauthenticated --env-vars-file cloudrun.env.yaml --memory 1Gi --timeout 300 --min-instances 0 --max-instances 1
@@ -74,11 +74,27 @@ the project folder (`C:\projects\care-pathway-agent\care-pathway-agent`).
    - If it asks to create an Artifact Registry repository, answer **Y**.
    - The first deploy takes about 5 minutes (Google builds the container from the
      `Dockerfile`).
-   - `--allow-unauthenticated` lets browsers reach the site; your `DEMO_PASSWORD` is what
-     keeps strangers out.
+   - `--allow-unauthenticated` lets browsers reach the site; the app's own logins are what
+     keep strangers out of the screens.
 3. At the end it prints a **Service URL** like `https://care-pathway-xxxxx.asia-south1.run.app`.
-   Open it. Your browser asks for a username and password: type any username and your
-   `DEMO_PASSWORD`.
+   Open it: you see the login page. Staff accounts must exist first (next section).
+
+### Logins on the deployment
+
+- Staff accounts can only be created with the seed script, never through the site. Run it
+  from your laptop against the Supabase database by putting the same `SESSION_DB_URI` in
+  your local `.env`, then: `.venv\Scripts\python.exe scripts\seed_users.py`.
+- **The seed accounts are DEMO ACCOUNTS ONLY.** Their passwords are in the repository, so
+  anyone who reads it can log in as a doctor. Use them only for a demo with made-up
+  patients, and never for real data.
+- Set `SESSION_SECRET` on the service. Without it, everyone is logged out whenever the
+  service restarts or scales to zero.
+- Login cookies are marked Secure automatically, because Cloud Run and Render serve HTTPS.
+- **Never set `DEV_MODE=true` on a deployment.** It turns on `/clinic/single`, `/dev-ui`
+  and `/docs`, and lets every staff login use every staff API. The server prints a
+  warning at startup if it is on.
+- Optional `WEBHOOK_TOKEN`: lets a lab system or a check-in scheduler call `/webhooks/*`
+  with an `X-Webhook-Token` header.
 
 ### Updating after code changes
 
@@ -101,7 +117,8 @@ Run the same `gcloud run deploy ...` command again. Cases are in Supabase, so th
 |---|---|
 | `PERMISSION_DENIED` or billing errors during deploy | Billing isn't linked to this project yet (Part B step 3). |
 | Page loads but every case action shows a database error | Check the Supabase URI: Session pooler, password filled in, no `[ ]`, no symbols in the password. |
-| `Password required.` and no prompt | Open the link in a normal (not embedded) browser tab. |
+| Login page says "Email or password is incorrect" for a staff account | The seed script hasn't been run against this database (see *Logins on the deployment*). |
+| Everyone is logged out after a quiet period | `SESSION_SECRET` isn't set on the service. |
 | Error page right after deploy | Open the Logs tab (above); the last red lines say what failed. |
 
 ---
@@ -138,6 +155,6 @@ Things to know:
   in Resend and set `EMAIL_FROM=Care Pathway <care@yourdomain>`.
 - Render's free plan blocks normal mail ports (SMTP), which is why the app uses Resend's
   web API instead.
-- The patient page (`/patient/...`) is reached by its private link and does not ask for the
-  `DEMO_PASSWORD`; every other screen does.
+- The patient page (`/patient/...`) opens either with the private link from the email
+  (no account needed) or after the patient logs in, if their case is linked to their account.
 - Use made-up patients with your own email. Never real patient data.

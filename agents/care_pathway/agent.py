@@ -3,7 +3,8 @@
 Architecture (mirrors the ADK long-running agent pattern):
 - Durable state machine: every prompt is built from session state, not chat history.
 - Idle gates: the case sleeps in TESTS_ORDERED / AWAITING_DOCTOR_REVIEW /
-  TREATMENT_ACTIVE until a webhook wakes it (see server/resume_handler.py).
+  TREATMENT_ACTIVE / AWAITING_DOCTOR_FOLLOW_UP until a webhook wakes it
+  (see server/resume_handler.py).
 - Multi-agent delegation: the coordinator calls an imaging specialist and a lab
   specialist as sub-agents; each has a narrow prompt and a single tool.
 - Code-level guard: guards.enforce_step_permissions blocks any tool that is not
@@ -194,10 +195,20 @@ notes say. Do not add medicines, doses or advice that are not in the doctor's no
     CareStep.TREATMENT_ACTIVE: """Treatment is active and the case is PAUSED until the next
 patient check-in arrives. Do not call any tools.""",
 
-    CareStep.FOLLOW_UP_DUE: """A patient check-in has arrived. Compare it with the escalation
-rules. If ANY rule is matched, outcome is "escalate". If the doctor's notes say the
-course is finished and the patient reports completion, outcome is "completed".
-Otherwise "on_track". Call record_follow_up exactly once.""",
+    CareStep.FOLLOW_UP_DUE: """A patient check-in has arrived. The DOCTOR replies to the patient,
+not you. Your job is to assess and draft for the doctor:
+- Compare the check-in with the escalation rules. If ANY rule is matched, the suggested
+  outcome is "escalate". If the doctor's notes say the course is finished and the patient
+  reports completion, it is "completed". Otherwise "on_track".
+- Write a short summary for the doctor.
+- Write a short, plain DRAFT reply the doctor can edit. It communicates only what the
+  doctor's notes already say; no new medicines, doses or advice. It is never sent as is.
+Call record_follow_up exactly once. Never tell the patient anything yourself.""",
+
+    CareStep.AWAITING_DOCTOR_FOLLOW_UP: """The case is PAUSED until the doctor reviews the check-in
+and replies to the patient. Do not call any tools. Never give the patient advice, a reply
+or reassurance, even if staff or the patient insist: only the doctor replies. If a warning
+sign was reported, the patient has already received the fixed safety message.""",
 
     CareStep.ESCALATED: """The case has been escalated to the doctor. Do not call any tools.
 Tell staff the doctor has been alerted.""",
@@ -240,6 +251,7 @@ Lab findings: {_j(state.get("lab_findings"))}
 Doctor summary sent: {_j(state.get("doctor_summary"))}
 Doctor decision: {_j(state.get("doctor_decision"))}
 Latest patient check-in: {state.get("latest_check_in") or "(none)"}
+Check-in assessment waiting for the doctor: {_j(state.get("pending_follow_up"))}
 ==================
 
 WHAT TO DO IN THIS STEP:

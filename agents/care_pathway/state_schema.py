@@ -13,13 +13,15 @@ class CareStep:
     AWAITING_DOCTOR_REVIEW = "AWAITING_DOCTOR_REVIEW"  # human gate: doctor must decide
     DOCTOR_APPROVED = "DOCTOR_APPROVED"                # doctor signed off on a plan
     TREATMENT_ACTIVE = "TREATMENT_ACTIVE"              # idle gate: waiting for next check-in
-    FOLLOW_UP_DUE = "FOLLOW_UP_DUE"                    # assess a patient check-in
+    FOLLOW_UP_DUE = "FOLLOW_UP_DUE"                    # assess a patient check-in, draft a reply
+    AWAITING_DOCTOR_FOLLOW_UP = "AWAITING_DOCTOR_FOLLOW_UP"  # human gate: doctor replies to the check-in
     ESCALATED = "ESCALATED"                            # handed back to the doctor (terminal for the agent)
     COMPLETED = "COMPLETED"                            # pathway finished
 
     ALL = [
         INTAKE, TESTS_ORDERED, RESULTS_RECEIVED, AWAITING_DOCTOR_REVIEW,
-        DOCTOR_APPROVED, TREATMENT_ACTIVE, FOLLOW_UP_DUE, ESCALATED, COMPLETED,
+        DOCTOR_APPROVED, TREATMENT_ACTIVE, FOLLOW_UP_DUE, AWAITING_DOCTOR_FOLLOW_UP,
+        ESCALATED, COMPLETED,
     ]
 
 
@@ -28,6 +30,7 @@ IDLE_STEPS = {
     CareStep.TESTS_ORDERED: "results_ready",
     CareStep.AWAITING_DOCTOR_REVIEW: "doctor_decision",
     CareStep.TREATMENT_ACTIVE: "follow_up_due",
+    CareStep.AWAITING_DOCTOR_FOLLOW_UP: "doctor_follow_up",
 }
 
 # The single source of truth for which tools may run in which step.
@@ -44,6 +47,7 @@ ALLOWED_TOOLS = {
     CareStep.DOCTOR_APPROVED: {"start_treatment_and_notify"},
     CareStep.TREATMENT_ACTIVE: set(),
     CareStep.FOLLOW_UP_DUE: {"record_follow_up"},
+    CareStep.AWAITING_DOCTOR_FOLLOW_UP: set(),
     CareStep.ESCALATED: set(),
     CareStep.COMPLETED: set(),
 }
@@ -68,6 +72,9 @@ def initial_state() -> dict:
         "doctor_decision": {},
         "follow_ups": [],
         "latest_check_in": "",
+        # The AI's assessment of the latest check-in, waiting for the doctor. The draft reply
+        # here is for the doctor only: it is never put in patient_inbox.
+        "pending_follow_up": {},
         "patient_inbox": [],
         "doctor_alerts": [],
         "lab_report_path": "",       # uploaded photo/PDF of the lab report, if any

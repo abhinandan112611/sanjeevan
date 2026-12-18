@@ -7,7 +7,9 @@ dies right after a tool runs, the case resumes from the new step.
 Rules every tool follows:
 - lists in state are reassigned, never mutated in place, so ADK records the change;
 - patient-facing text is only written by tools that are allowed after doctor approval
-  (order_tests sends a fixed, non-diagnostic instruction to get tests done).
+  (order_tests sends a fixed, non-diagnostic instruction to get tests done);
+- check-in replies are written by the doctor (server/main.py), never by a tool; the only
+  check-in text a tool sends is the fixed ESCALATION_PATIENT_MESSAGE.
 """
 
 from datetime import datetime, timezone
@@ -243,48 +245,53 @@ def start_treatment_and_notify(patient_message: str, tool_context: ToolContext) 
     return {"status": "success", "message": "Patient notified. Waiting for the next check-in."}
 
 
+FOLLOW_UP_OUTCOMES = {"on_track", "escalate", "completed"}
+
+
 def record_follow_up(
     outcome: str,
     summary: str,
-    patient_message: str,
+    draft_reply: str,
     tool_context: ToolContext,
 ) -> dict:
-    """Records the assessment of a patient check-in.
+    """Records your assessment of a patient check-in for the doctor, then pauses for the doctor.
+
+    Nothing you write here is sent to the patient. The doctor reads your suggestion and
+    draft, edits the reply and sends it themselves.
 
     Args:
-        outcome: "on_track" (keep monitoring), "escalate" (a rule was triggered, alert
-            the doctor) or "completed" (the doctor's notes say the course is finished).
+        outcome: Your SUGGESTED outcome: "on_track" (keep monitoring), "escalate" (a rule
+            was triggered) or "completed" (the doctor's notes say the course is finished).
         summary: Short note for the doctor about this check-in.
-        patient_message: Short supportive reply to the patient for on_track / completed.
-            Ignored when escalating: a fixed, clinician-approved message is sent instead.
+        draft_reply: A short, plain draft reply to the patient for the doctor to edit.
+            No new medical advice. It is shown to the doctor only.
     """
     choice = outcome.lower().strip()
-    if choice not in {"on_track", "escalate", "completed"}:
+    if choice not in FOLLOW_UP_OUTCOMES:
         return _error("outcome must be on_track, escalate or completed.")
     state = tool_context.state
-    state["follow_ups"] = list(state.get("follow_ups", [])) + [
-        {"ts": _now(), "check_in": state.get("latest_check_in", ""),
-         "outcome": choice, "summary": summary}
-    ]
-    # When something may be wrong, the model must not improvise instructions (e.g. "keep
-    # taking your medicines" when the medicines may be the cause). Escalations always use
-    # the fixed text below; the doctor decides what the patient should do.
-    if choice == "escalate":
+    urgent = choice == "escalate"
+    state["pending_follow_up"] = {
+        "ts": _now(),
+        "check_in": state.get("latest_check_in", ""),
+        "suggested_outcome": choice,
+        "summary": summary,
+        "draft_reply": draft_reply,
+        "urgent": urgent,
+    }
+    # The only text that ever reaches the patient without the doctor: the fixed,
+    # clinician-approved safety message when a warning sign may have been reported.
+    if urgent:
         _send_patient_message(state, ESCALATION_PATIENT_MESSAGE, kind="escalation_notice")
-    else:
-        _send_patient_message(state, patient_message, kind="follow_up")
-
-    if choice == "escalate":
         state["doctor_alerts"] = list(state.get("doctor_alerts", [])) + [
             {"ts": _now(), "summary": summary}
         ]
-        state["current_step"] = CareStep.ESCALATED
-        state["pending_signals"] = []
-    elif choice == "completed":
-        state["current_step"] = CareStep.COMPLETED
-        state["pending_signals"] = []
-    else:
-        state["current_step"] = CareStep.TREATMENT_ACTIVE
-        state["pending_signals"] = ["follow_up_due"]
-    audit(state, "agent", f"Follow-up assessed: {choice}")
-    return {"status": "success", "new_step": state["current_step"]}
+    state["current_step"] = CareStep.AWAITING_DOCTOR_FOLLOW_UP
+    state["pending_signals"] = ["doctor_follow_up"]
+    audit(state, "agent", f"Check-in assessed (suggested: {choice}); waiting for the doctor's reply"
+          + ("; fixed safety message sent" if urgent else ""))
+    return {
+        "status": "success",
+        "message": "Saved for the doctor. The case is paused until the doctor replies to the patient.",
+        "new_step": state["current_step"],
+    }

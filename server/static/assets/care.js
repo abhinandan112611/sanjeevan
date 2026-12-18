@@ -1,9 +1,9 @@
 /* Shared helpers for the staff screens (clinic, doctor, lab). */
 const $ = (id) => document.getElementById(id);
 
-const ORDER = ["INTAKE", "TESTS_ORDERED", "RESULTS_RECEIVED", "AWAITING_DOCTOR_REVIEW", "DOCTOR_APPROVED", "TREATMENT_ACTIVE", "FOLLOW_UP_DUE", "END"];
-const TRAIL = ["Admitted", "Tests", "Results", "Doctor review", "Approved", "Treatment", "Check-in", "Closed"];
-const GATE = { TESTS_ORDERED: "results", AWAITING_DOCTOR_REVIEW: "doctor", TREATMENT_ACTIVE: "checkin" };
+const ORDER = ["INTAKE", "TESTS_ORDERED", "RESULTS_RECEIVED", "AWAITING_DOCTOR_REVIEW", "DOCTOR_APPROVED", "TREATMENT_ACTIVE", "FOLLOW_UP_DUE", "AWAITING_DOCTOR_FOLLOW_UP", "END"];
+const TRAIL = ["Admitted", "Tests", "Results", "Doctor review", "Approved", "Treatment", "Check-in", "Doctor reply", "Closed"];
+const GATE = { TESTS_ORDERED: "results", AWAITING_DOCTOR_REVIEW: "doctor", TREATMENT_ACTIVE: "checkin", AWAITING_DOCTOR_FOLLOW_UP: "followup" };
 const STAMP = {
   INTAKE:                 ["grey",  "New admission",          "being registered"],
   TESTS_ORDERED:          ["blue",  "Awaiting lab results",   "asleep"],
@@ -12,15 +12,18 @@ const STAMP = {
   DOCTOR_APPROVED:        ["amber", "Plan approved",          "patient not yet told"],
   TREATMENT_ACTIVE:       ["green", "On treatment",           "asleep until next check-in"],
   FOLLOW_UP_DUE:          ["amber", "Check-in received",      "not yet assessed"],
+  AWAITING_DOCTOR_FOLLOW_UP: ["red", "Check-in with the doctor", "AI drafted a reply · doctor replies · asleep"],
   ESCALATED:              ["red solid", "Escalated to doctor", "a warning sign was reported"],
   COMPLETED:              ["green", "Pathway completed",      "file closed"],
 };
 const STEP_TEXT = { INTAKE: "Admitting", TESTS_ORDERED: "Awaiting lab", RESULTS_RECEIVED: "Results in", AWAITING_DOCTOR_REVIEW: "Awaiting doctor",
-  DOCTOR_APPROVED: "Plan approved", TREATMENT_ACTIVE: "On treatment", FOLLOW_UP_DUE: "Check-in", ESCALATED: "Escalated", COMPLETED: "Closed" };
-const STEP_COLOR = { TESTS_ORDERED: "var(--blue)", AWAITING_DOCTOR_REVIEW: "var(--amber)", TREATMENT_ACTIVE: "var(--green)", ESCALATED: "var(--red)", COMPLETED: "var(--ink-3)" };
-const ACTOR = { agent: "Coordinator", lab_agent: "Lab agent", imaging_agent: "Imaging agent", webhook: "Outside event", guard: "Safety guard", email: "Email" };
+  DOCTOR_APPROVED: "Plan approved", TREATMENT_ACTIVE: "On treatment", FOLLOW_UP_DUE: "Check-in", AWAITING_DOCTOR_FOLLOW_UP: "Check-in to review", ESCALATED: "Escalated", COMPLETED: "Closed" };
+const STEP_COLOR = { TESTS_ORDERED: "var(--blue)", AWAITING_DOCTOR_REVIEW: "var(--amber)", TREATMENT_ACTIVE: "var(--green)", AWAITING_DOCTOR_FOLLOW_UP: "var(--amber)", ESCALATED: "var(--red)", COMPLETED: "var(--ink-3)" };
+const ACTOR = { agent: "Coordinator", lab_agent: "Lab agent", imaging_agent: "Imaging agent", webhook: "Outside event", guard: "Safety guard", email: "Email", doctor: "Doctor", user: "Staff" };
 const AUTHOR = { care_pathway_coordinator: "Coordinator", lab_agent: "Lab agent", imaging_agent: "Imaging agent" };
-const KIND = { instructions: ["Test instructions", ""], doctor_approved_plan: ["From your doctor", "ok"], follow_up: ["Check-in reply", ""], escalation_notice: ["Care team", "alert"] };
+const KIND = { instructions: ["Test instructions", ""], doctor_approved_plan: ["From your doctor", "ok"], follow_up: ["Check-in reply", ""], doctor_reply: ["From your doctor", "ok"], escalation_notice: ["Care team", "alert"] };
+const kindLabel = (m) => { const [k, c] = KIND[m.kind] || [m.kind, ""]; return [m.kind === "doctor_reply" && m.from ? `From ${m.from}` : k, c]; };
+const OUTCOME = { on_track: ["green", "on track"], continue: ["green", "continue treatment"], escalate: ["red", "escalate"], completed: ["green", "course completed"] };
 const CHECKIN_LABELS = { on_track: "On track", warning: "Warning signs", finished: "Course finished" };
 
 let PATHWAYS = {};
@@ -50,8 +53,11 @@ function md(text) {
   return out + (list ? "</ul>" : "");
 }
 async function api(path, opts = {}) {
-  const res = await fetch(path, opts);
+  const res = await fetch(path, { credentials: "same-origin", ...opts });
   const body = await res.json().catch(() => ({}));
+  // Logged out, session expired, or not this role's data: back to the login page,
+  // which sends a logged-in user on to their own screen.
+  if (res.status === 401 || res.status === 403) { location.href = "/"; throw new Error(body.detail || "Please log in."); }
   if (!res.ok) {
     const d = body.detail;
     throw new Error(Array.isArray(d) ? d.map(x => x.msg.replace(/^Value error, /, "")).join(" ") : d || res.statusText);
@@ -74,12 +80,25 @@ const ICONS = {
   patient: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>`,
 };
 const ROLE_TAG = { clinic: "Clinic staff", doctor: "Doctor", lab: "Lab" };
+let ME = null;   // the logged-in user: { name, role, role_label, home }
+/* Top bar: brand, who is logged in, and Log out. No links to other roles' screens:
+   each role only ever sees its own screen (the server enforces this too). */
 function topbar(active, roleLine) {
   if (active) document.body.dataset.role = active;
-  const link = (href, key, label) => `<a href="${href}" data-k="${key}" ${active === key ? 'aria-current="page"' : ""}>${ICONS[key]}${label}</a>`;
   $("topbar").innerHTML = `<a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a>
-    <nav class="roles" aria-label="Screens">${link("/clinic", "clinic", "Clinic desk")}${link("/doctor", "doctor", "Doctor")}${link("/lab", "lab", "Lab")}</nav>
+    <div class="userbox" id="userbox"></div>
     ${roleLine ? `<div class="who-am-i"><span class="tag">${ROLE_TAG[active] || ""}</span>${roleLine}</div>` : ""}`;
+  return api("/api/auth/me").then(u => {
+    ME = u;
+    $("userbox").innerHTML = `<span class="uname">${esc(u.name)}</span><span class="urole">${esc(u.role_label)}</span>
+      <button class="btn ghost small" id="btn-logout" type="button">Log out</button>`;
+    $("btn-logout").onclick = logout;
+    return u;
+  }).catch(() => null);
+}
+async function logout() {
+  await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+  location.href = "/";
 }
 
 /* ---------------- case file pieces (used by the clinic and doctor screens) ---------------- */
@@ -100,7 +119,8 @@ function fieldsHTML(st) {
   const p = st.patient || {};
   return `<div><small>Age / sex</small>${esc(p.age ?? "—")} / ${esc((p.sex || "—").charAt(0))}</div>
     <div><small>Pathway</small>${esc(pw(st.pathway_id)?.name || "Not set")}</div><div><small>Phone</small>${esc(p.phone || "—")}</div>
-    <div><small>Email updates</small>${st.has_email ? "On" : "Not given"}</div>`;
+    <div><small>Email updates</small>${st.has_email ? "On" : "Not given"}</div>
+    ${st.linked_account ? `<div><small>Patient account</small><span class="chip green">Linked to registered patient</span></div>` : ""}`;
 }
 function labHTML(st, sid) {
   const lab = st.lab_findings || {}, tests = st.tests_ordered || [];
@@ -137,12 +157,16 @@ function planHTML(st) {
   return `<p class="pending">Not signed yet. Nothing has been released to the patient.</p>`;
 }
 function followUpHTML(st) {
-  const fus = st.follow_ups || [];
-  const tone = { on_track: ["green", "on track"], escalate: ["red", "escalated"], completed: ["green", "completed"] };
-  return fus.length ? fus.slice().reverse().map(f => {
-    const [c, t] = tone[f.outcome] || ["grey", f.outcome];
-    return `<div class="fu"><small>${esc(dayTime(f.ts))}</small><q>${esc(f.check_in)}</q><p style="margin-top:4px"><span class="flag ${c}">${t}</span>${esc(f.summary)}</p></div>`;
-  }).join("") : `<p class="pending">${st.current_step === "TREATMENT_ACTIVE" ? "Waiting for the first check-in." : "Starts once treatment begins."}</p>`;
+  const fus = st.follow_ups || [], p = st.pending_follow_up || {};
+  const pending = p.ts ? `<div class="fu"><small>${esc(dayTime(p.ts))} · waiting for the doctor's reply</small><q>${esc(p.check_in)}</q>
+    <p style="margin-top:4px"><span class="flag ${(OUTCOME[p.suggested_outcome] || ["grey"])[0]}">AI suggests: ${esc((OUTCOME[p.suggested_outcome] || [, p.suggested_outcome])[1])}</span>${esc(p.summary)}</p></div>` : "";
+  const done = fus.slice().reverse().map(f => {
+    const [c, t] = OUTCOME[f.outcome] || ["grey", f.outcome];
+    const ai = f.suggested_outcome ? ` <span style="font:12.5px var(--sans);color:var(--ink-2)">(AI suggested ${esc((OUTCOME[f.suggested_outcome] || [, f.suggested_outcome])[1])})</span>` : "";
+    const reply = f.reply ? `<div class="signed" style="margin-top:6px"><p>${esc(f.reply)}</p><div class="sig">Replied — ${esc(f.doctor || "Doctor")}</div></div>` : "";
+    return `<div class="fu"><small>${esc(dayTime(f.ts))}</small><q>${esc(f.check_in)}</q><p style="margin-top:4px"><span class="flag ${c}">${esc(t)}</span>${esc(f.summary)}${ai}</p>${reply}</div>`;
+  }).join("");
+  return pending + done || `<p class="pending">${st.current_step === "TREATMENT_ACTIVE" ? "Waiting for the first check-in." : "Starts once treatment begins."}</p>`;
 }
 function conversationHTML(transcript) {
   return transcript.map(m => {
@@ -171,7 +195,7 @@ function inboxHTML(st) {
   const lock = st && st.tests_ordered?.length && !approved && !["ESCALATED", "COMPLETED"].includes(st.current_step)
     ? `<div class="locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Results appear here after your doctor reviews them.</div>` : "";
   return `<div class="notch"></div><div class="sms-from">City Clinic${name ? " → " + esc(name.split(" ")[0]) : ""}</div>` +
-    inbox.map(m => { const [k, c] = KIND[m.kind] || [m.kind, ""]; return `<div class="sms ${c}"><span class="k">${k} · ${esc(dayTime(m.ts))}</span>${esc(m.text)}</div>`; }).join("") +
+    inbox.map(m => { const [k, c] = kindLabel(m); return `<div class="sms ${c}"><span class="k">${k} · ${esc(dayTime(m.ts))}</span>${esc(m.text)}</div>`; }).join("") +
     (lock || (inbox.length ? "" : `<p style="text-align:center;color:#77817F;font-size:13px;padding-top:30px">No messages yet.</p>`));
 }
 
@@ -181,6 +205,7 @@ function ticketHTML(r, opts = {}) {
   if (r.lab_flag) chips.push(`<span class="chip ${["positive", "abnormal"].includes(r.lab_flag) ? "red" : r.lab_flag === "indeterminate" ? "" : "green"}">lab ${esc(r.lab_flag)}</span>`);
   if (r.imaging_level) chips.push(`<span class="chip ${{ high: "red", moderate: "amber", low: "green" }[r.imaging_level] || ""}">X-ray ${esc(r.imaging_level.replace(/_/g, " "))}</span>`);
   if (r.has_email) chips.push(`<span class="chip blue">email</span>`);
+  if (r.linked) chips.push(`<span class="chip green" title="Linked to a registered patient account">linked</span>`);
   const asleep = GATE[r.current_step] && r.since;
   const wait = opts.wait ?? (asleep ? "" : STEP_TEXT[r.current_step]);
   const sleep = asleep ? `${opts.wait ? "" : `<span class="zz">${MOON}asleep ${esc(ago(r.since))}</span>`}<span class="sleepbar" title="How long the case has been asleep"><i style="width:${sleepPct(r.since)}%"></i></span>` : "";
@@ -205,7 +230,7 @@ function sayDone(el, text) { el.classList.add("tick"); el.innerHTML = TICK + `<s
 function clearDone(el) { el.classList.remove("tick"); el.textContent = ""; }
 
 /* ---------------- live activity strip (clinic desk) ---------------- */
-const ACTOR_COLOR = { agent: "var(--blue)", lab_agent: "var(--amber)", imaging_agent: "var(--amber)", guard: "var(--red)", email: "var(--green)", webhook: "var(--ink-3)" };
+const ACTOR_COLOR = { agent: "var(--blue)", lab_agent: "var(--amber)", imaging_agent: "var(--amber)", guard: "var(--red)", email: "var(--green)", webhook: "var(--ink-3)", doctor: "var(--green)" };
 let activitySeen = null;
 function activityHTML(rows) {
   const items = rows.flatMap(r => (r.recent || []).map(a => ({ ...a, sid: r.session_id, name: r.name === "(intake)" ? "New patient" : r.name })))

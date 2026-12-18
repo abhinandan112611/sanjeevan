@@ -86,16 +86,34 @@ def test_treatment_tool_double_checks_approval():
     assert c.state["current_step"] == CareStep.TREATMENT_ACTIVE
 
 
-def test_follow_up_outcomes():
-    for outcome, expected in (("on_track", CareStep.TREATMENT_ACTIVE),
-                              ("escalate", CareStep.ESCALATED),
-                              ("completed", CareStep.COMPLETED)):
+def test_every_follow_up_suggestion_waits_for_the_doctor():
+    for outcome in ("on_track", "escalate", "completed"):
         c = ctx(current_step=CareStep.FOLLOW_UP_DUE, latest_check_in="text")
-        tools.record_follow_up(outcome, "summary", "msg", c)
-        assert c.state["current_step"] == expected
+        r = tools.record_follow_up(outcome, "summary", "draft text", c)
+        assert r["status"] == "success"
+        assert c.state["current_step"] == CareStep.AWAITING_DOCTOR_FOLLOW_UP
+        assert c.state["pending_signals"] == ["doctor_follow_up"]
+        p = c.state["pending_follow_up"]
+        assert p["suggested_outcome"] == outcome and p["draft_reply"] == "draft text" and p["check_in"] == "text"
+        assert all(m["text"] != "draft text" for m in c.state["patient_inbox"])    # draft never sent
     c = ctx(current_step=CareStep.FOLLOW_UP_DUE)
     tools.record_follow_up("escalate", "missed doses", "We'll call you", c)
-    assert c.state["doctor_alerts"]
+    assert c.state["doctor_alerts"] and c.state["pending_follow_up"]["urgent"]
+
+
+def test_on_track_and_completed_send_nothing_to_the_patient():
+    for outcome in ("on_track", "completed"):
+        c = ctx(current_step=CareStep.FOLLOW_UP_DUE, latest_check_in="fine")
+        tools.record_follow_up(outcome, "summary", "Keep going!", c)
+        assert c.state["patient_inbox"] == [] and c.state["doctor_alerts"] == []
+
+
+def test_guard_blocks_every_tool_while_doctor_reviews_check_in():
+    assert ALLOWED_TOOLS[CareStep.AWAITING_DOCTOR_FOLLOW_UP] == set()
+    c = ctx(current_step=CareStep.AWAITING_DOCTOR_FOLLOW_UP)
+    for name in ("record_follow_up", "start_treatment_and_notify"):
+        r = enforce_step_permissions(tool(name), {}, c)
+        assert r["status"] == "blocked" and "doctor_follow_up" in r["message"]
 
 
 def test_invalid_enum_values_rejected():
@@ -109,6 +127,7 @@ def test_escalation_message_is_fixed_not_model_written():
     c = ctx(current_step=CareStep.FOLLOW_UP_DUE, latest_check_in="eyes yellow")
     tools.record_follow_up("escalate", "possible liver injury",
                            "Keep taking your medicines until you speak with the team.", c)
+    assert len(c.state["patient_inbox"]) == 1                      # only the fixed message
     sent = c.state["patient_inbox"][-1]
     assert sent["kind"] == "escalation_notice"
     assert sent["text"] == tools.ESCALATION_PATIENT_MESSAGE

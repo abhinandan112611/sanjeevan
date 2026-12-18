@@ -12,9 +12,9 @@
 </head>
 <body class="patient">
 <main class="pt">
-  <div class="pt-top"><span class="logo" aria-hidden="true">+</span><div>City Clinic<small>Your care page</small></div></div>
+  <div class="pt-top"><span class="logo" aria-hidden="true">+</span><div>City Clinic<small>Your care page</small></div><div class="pt-user" id="pt-user"></div></div>
 
-  <div id="bad" class="pt-card" hidden><h2>Link not valid</h2><p class="pt-status">This link doesn't work. Please open the latest email from the clinic, or ask the clinic for a new link.</p></div>
+  <div id="bad" class="pt-card" hidden><h2>Link not valid</h2><p class="pt-status">This link doesn't work, or this case isn't linked to your account. Please open the latest email from the clinic, <a href="/">log in</a>, or ask the clinic desk for help.</p></div>
 
   <div id="ok" hidden>
     <h1 id="hello"></h1>
@@ -52,19 +52,33 @@
 const $ = (id) => document.getElementById(id);
 const sid = decodeURIComponent(location.pathname.split("/").pop());
 const token = new URLSearchParams(location.search).get("t") || "";
-const qs = `?t=${encodeURIComponent(token)}`;
-const KIND = { instructions: ["Your tests", "", "🧪"], doctor_approved_plan: ["From your doctor", "ok", "🩺"], follow_up: ["Reply to your check-in", "", "💬"], escalation_notice: ["Care team", "alert", "⚠️"] };
+const qs = token ? `?t=${encodeURIComponent(token)}` : "";
+let me = null;   // the logged-in patient, if they came through the login page instead of an email link
+async function whoAmI() {
+  const r = await fetch("/api/auth/me", { credentials: "same-origin" }).catch(() => null);
+  me = r && r.ok ? await r.json() : null;
+  if (me) {
+    $("pt-user").innerHTML = `${me.role === "patient" ? `<a href="/patient" style="color:inherit">My cases</a>` : ""}<span>${esc(me.name)}</span>
+      <span class="urole" style="font:700 11px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--rule);border-radius:999px;padding:2px 8px">${esc(me.role_label)}</span>
+      <button class="btn ghost small" id="btn-logout" type="button">Log out</button>`;
+    $("btn-logout").onclick = async () => { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {}); location.href = "/"; };
+  }
+}
+const KIND = { instructions: ["Your tests", "", "🧪"], doctor_approved_plan: ["From your doctor", "ok", "🩺"], follow_up: ["Reply to your check-in", "", "💬"], doctor_reply: ["Your doctor's reply", "ok", "🩺"], escalation_notice: ["Care team", "alert", "⚠️"] };
 const LABELS = { on_track: "Feeling fine", warning: "Feeling worse", finished: "Finished my course" };
 const STEPS = ["Tests", "Doctor review", "Treatment", "Done"];
-const STAGE = { INTAKE: 0, TESTS_ORDERED: 0, RESULTS_RECEIVED: 1, AWAITING_DOCTOR_REVIEW: 1, DOCTOR_APPROVED: 1, TREATMENT_ACTIVE: 2, FOLLOW_UP_DUE: 2, ESCALATED: 2, COMPLETED: 4 };
+const STAGE = { INTAKE: 0, TESTS_ORDERED: 0, RESULTS_RECEIVED: 1, AWAITING_DOCTOR_REVIEW: 1, DOCTOR_APPROVED: 1, TREATMENT_ACTIVE: 2, FOLLOW_UP_DUE: 2, AWAITING_DOCTOR_FOLLOW_UP: 2, ESCALATED: 2, COMPLETED: 4 };
 let sending = false, examplesShown = false;
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function when(ts) { const d = new Date(ts); return isNaN(d) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
 
 async function load() {
-  const res = await fetch(`/api/patient/${encodeURIComponent(sid)}${qs}`);
-  if (!res.ok) { $("bad").hidden = false; $("ok").hidden = true; return; }
+  const res = await fetch(`/api/patient/${encodeURIComponent(sid)}${qs}`, { credentials: "same-origin" });
+  if (!res.ok) {
+    if (!token && !me) { location.href = "/"; return; }     // no link and not logged in: go and log in
+    $("bad").hidden = false; $("ok").hidden = true; return;
+  }
   const v = await res.json();
   $("ok").hidden = false;
   const hr = new Date().getHours(), part = hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
@@ -72,7 +86,7 @@ async function load() {
   $("plan").textContent = v.care_plan ? `Care plan: ${v.care_plan}` : "";
   $("status").textContent = v.status;
   const stage = STAGE[v.step] ?? 0;
-  const pct = { INTAKE: 8, TESTS_ORDERED: 22, RESULTS_RECEIVED: 42, AWAITING_DOCTOR_REVIEW: 48, DOCTOR_APPROVED: 66, TREATMENT_ACTIVE: 72, FOLLOW_UP_DUE: 78, ESCALATED: 72, COMPLETED: 100 }[v.step] ?? 8;
+  const pct = { INTAKE: 8, TESTS_ORDERED: 22, RESULTS_RECEIVED: 42, AWAITING_DOCTOR_REVIEW: 48, DOCTOR_APPROVED: 66, TREATMENT_ACTIVE: 72, FOLLOW_UP_DUE: 78, AWAITING_DOCTOR_FOLLOW_UP: 80, ESCALATED: 72, COMPLETED: 100 }[v.step] ?? 8;
   const tone = v.step === "ESCALATED" ? "alert" : v.step === "COMPLETED" ? "done" : "";
   const centre = v.step === "COMPLETED" ? "Done" : v.step === "ESCALATED" ? "Alert" : `${Math.min(stage + 1, 4)}/4`;
   $("ring").className = "ring " + tone;
@@ -86,7 +100,8 @@ async function load() {
   const locked = v.step !== "TREATMENT_ACTIVE" && !["ESCALATED", "COMPLETED"].includes(v.step) && !msgs.some(m => m.kind === "doctor_approved_plan")
     ? `<div class="pt-locked">Your results will appear here after your doctor has reviewed them.</div>` : "";
   $("msgs").innerHTML = msgs.slice().reverse().map(m => {
-    const [k, c, icon] = KIND[m.kind] || ["Message", "", "✉️"];
+    const [kind, c, icon] = KIND[m.kind] || ["Message", "", "✉️"];
+    const k = m.kind === "doctor_reply" && m.from ? `Reply from ${esc(m.from)}` : kind;
     return `<div class="bubble ${c}"><span class="ic" aria-hidden="true">${icon}</span><div><span class="k">${k} · ${esc(when(m.ts))}</span>${esc(m.text)}</div></div>`;
   }).join("") + locked || `<p style="color:#85918F">No messages yet.</p>`;
   $("checkin").hidden = !v.can_check_in;
@@ -102,14 +117,14 @@ $("ci-send").onclick = async () => {
   if (sending || text.length < 2) return;
   sending = true; $("ci-err").textContent = ""; $("ci-ok").textContent = ""; $("ci-send").disabled = true; $("ci-send").textContent = "Sending…";
   try {
-    const res = await fetch(`/api/patient/${encodeURIComponent(sid)}/check-in${qs}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ check_in: text }) });
+    const res = await fetch(`/api/patient/${encodeURIComponent(sid)}/check-in${qs}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ check_in: text }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body.error) throw new Error(body.detail || body.error || "Could not send. Please try again.");
-    $("ci-text").value = ""; $("ci-ok").textContent = "Thank you. Your care team has your check-in.";
+    $("ci-text").value = ""; $("ci-ok").textContent = "Thank you. Your doctor will review your check-in and reply here.";
   } catch (e) { $("ci-err").textContent = e.message; }
   finally { sending = false; $("ci-send").disabled = false; $("ci-send").textContent = "Send to my care team"; examplesShown = false; await load(); }
 };
-load();
+whoAmI().then(load);
 setInterval(() => { if (!sending && document.activeElement !== $("ci-text")) load(); }, 8000);
 </script>
 </body>

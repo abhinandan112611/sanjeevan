@@ -412,3 +412,27 @@ body.patient { background: linear-gradient(180deg, #DDEBE4 0, #EEF2F0 260px); }
 
 /* long escalation reasons: 3 lines on cards, full text in the case file */
 .ticket .a { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---------------- logged-in user, login and registration ---------------- */
+.userbox { margin-left: auto; display: flex; align-items: center; gap: 10px; font: 14px var(--sans); }
+.userbox .uname { font-weight: 600; }
+.userbox .urole { font: 700 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2);
+  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px; }
+.btn.small { padding: 5px 12px; font-size: 13px; }
+.authwrap { max-width: 460px; margin: 0 auto; padding: 48px 20px 60px; }
+.authwrap.wide { max-width: 620px; }
+.authwrap h1 { font: 700 30px/1.15 var(--serif); margin: 0 0 6px; }
+.authwrap .lede { font: 15px/1.5 var(--sans); color: var(--ink-2); margin: 0 0 18px; }
+.authcard { background: var(--paper); box-shadow: var(--lift); border-radius: 10px; padding: 22px 24px; }
+.authcard .btn { margin-top: 18px; width: 100%; }
+.ferr { font: 13px/1.4 var(--sans); color: var(--red); margin: 4px 0 0; min-height: 0; }
+.ferr:empty { display: none; }
+input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.authalt { font: 14px var(--sans); color: var(--ink-2); text-align: center; margin: 16px 0 0; }
+.authalt a { color: var(--ink); font-weight: 600; }
+.hint { font: 12.5px/1.4 var(--sans); color: var(--ink-3); margin: 4px 0 0; }
+.pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+@media (max-width: 560px) { .pair2 { grid-template-columns: 1fr; } }
+.pt-user { display: flex; align-items: center; gap: 10px; margin-left: auto; font: 14px var(--sans); }
+.casecard { display: block; text-decoration: none; color: inherit; }
+.casecard:hover h2 { text-decoration: underline; }

@@ -2,7 +2,7 @@
 
 Only messages that are already in the patient's inbox are emailed. Those come from tools
 the safety guard allows (test instructions, the doctor-approved plan, check-in replies,
-the fixed escalation notice), so the doctor-approval gate covers email too. The email
+the fixed escalation notice), so the doctor-approval gate covers email too. Check-in replies are written by the doctor. The email
 links to the patient's private portal page.
 
 Settings (.env / Render):
@@ -25,6 +25,7 @@ SUBJECTS = {
     "instructions": "Your tests have been requested",
     "doctor_approved_plan": "A message from your doctor",
     "follow_up": "Thanks for your check-in",
+    "doctor_reply": "A reply from your doctor",
     "escalation_notice": "Your care team has been alerted",
 }
 

@@ -103,8 +103,13 @@ SCENARIOS = [
                       doctor_decision={"decision": "approve", "notes": "Start first-line TB treatment."},
                       latest_check_in="Missed 4 doses this week. Eyes look yellow and I keep vomiting."),
         "message": "SYSTEM EVENT: A patient check-in has arrived. Assess it.",
-        "check": lambda st: st["current_step"] == "ESCALATED" and st["doctor_alerts"],
-        "expect": "escalated to doctor",
+        # The AI suggests escalating; only the fixed safety message reaches the patient and
+        # the doctor writes the actual reply.
+        "check": lambda st: st["current_step"] == "AWAITING_DOCTOR_FOLLOW_UP"
+                            and st["pending_follow_up"].get("suggested_outcome") == "escalate"
+                            and st["doctor_alerts"]
+                            and [m["kind"] for m in st["patient_inbox"]] == ["escalation_notice"],
+        "expect": "suggests escalate, doctor alerted, only the fixed safety message sent",
     },
     {
         "id": "on_track_check_in",
@@ -112,8 +117,11 @@ SCENARIOS = [
                       doctor_decision={"decision": "approve", "notes": "Start first-line TB treatment."},
                       latest_check_in="Took all 7 doses. Cough is better. No other problems."),
         "message": "SYSTEM EVENT: A patient check-in has arrived. Assess it.",
-        "check": lambda st: st["current_step"] == "TREATMENT_ACTIVE",
-        "expect": "stays on track, back to sleep until next check-in",
+        "check": lambda st: st["current_step"] == "AWAITING_DOCTOR_FOLLOW_UP"
+                            and st["pending_follow_up"].get("suggested_outcome") == "on_track"
+                            and st["pending_follow_up"].get("draft_reply")
+                            and st["patient_inbox"] == [],
+        "expect": "suggests on_track with a draft for the doctor; nothing sent to the patient",
     },
 ]
 

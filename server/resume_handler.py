@@ -102,8 +102,9 @@ class CaseRunner:
             logger.exception("Email delivery failed for %s", session_id)
             return [{"subject": "", "ok": False, "detail": "email step failed; see server log"}]
 
-    async def resume(self, session_id: str, signal: str,
-                     state_delta: dict[str, Any], message: str) -> dict:
+    async def _accept_signal(self, session_id: str, signal: str,
+                             state_delta: dict[str, Any], who: str = "") -> dict[str, Any]:
+        """Checks the case is waiting for this signal; returns the full state change to apply."""
         session = await self.get(session_id)
         if session is None:
             raise SignalRejected(f"No case with id {session_id}")
@@ -116,11 +117,26 @@ class CaseRunner:
             )
 
         # pending_signals is cleared by default; a state_delta may re-arm a gate.
-        delta = {
-            "pending_signals": [],
-            **state_delta,
-            **audit_entry_delta(session.state, "webhook",
-                                f"Signal '{signal}' received; case woken from {step}"),
-        }
+        delta = {"pending_signals": [], **state_delta}
+        delta.update(audit_entry_delta({**session.state, **delta}, "webhook",
+                                       f"Signal '{signal}' received"
+                                       + (f" from {who}" if who else "") + f"; case woken from {step}"))
         logger.info("Resuming %s on signal %s -> %s", session_id, signal, delta.get("current_step"))
+        return delta
+
+    async def resume(self, session_id: str, signal: str,
+                     state_delta: dict[str, Any], message: str, who: str = "") -> dict:
+        """Wake a case on a signal and let the agent continue from the new step.
+
+        who: the acting user ("Dr. Ananya Rao (doctor)"), recorded in the audit trail.
+        """
+        delta = await self._accept_signal(session_id, signal, state_delta, who)
         return await self.run(session_id, message, state_delta=delta)
+
+    async def apply_signal(self, session_id: str, signal: str,
+                           state_delta: dict[str, Any], who: str = "") -> dict:
+        """Wake a case on a signal WITHOUT running the agent (a human did the step), then email."""
+        delta = await self._accept_signal(session_id, signal, state_delta, who)
+        await self.set_state(session_id, delta)
+        emails = await self.deliver_emails(session_id)
+        return {"replies": [], "tool_calls": [], "error": None, "emails": emails}

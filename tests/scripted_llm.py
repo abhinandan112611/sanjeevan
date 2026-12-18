@@ -111,8 +111,15 @@ class ScriptedLlm(BaseLlm):
         if step == "FOLLOW_UP_DUE":
             if "record_follow_up" in done:
                 return _say("Check-in recorded.")
-            return _call("record_follow_up", outcome="on_track", summary="All doses taken.",
-                         patient_message="Thanks, keep going!")
+            check_in = ((re.search(r"Latest patient check-in: (.*)", system) or [None, ""])[1]).lower()
+            if any(w in check_in for w in ("worse", "yellow", "vomit", "blood")):
+                outcome, summary = "escalate", "Possible warning sign reported."
+            elif "finished" in check_in or "completed" in check_in:
+                outcome, summary = "completed", "Patient reports the course is finished."
+            else:
+                outcome, summary = "on_track", "All doses taken."
+            return _call("record_follow_up", outcome=outcome, summary=summary,
+                         draft_reply=f"AI DRAFT ({outcome}): thanks for checking in.")
         return _say(f"The case is in {step}. Nothing to do until the next event.")
 
 

@@ -6,7 +6,6 @@ Runs offline with the scripted model (tests/scripted_llm.py); emails are capture
 import json
 from pathlib import Path
 
-import httpx
 import pytest
 
 from care_pathway.pathways import load_pathways
@@ -18,14 +17,6 @@ LAB = (Path(__file__).parent.parent / "sample_data" / "lab_reports" / "tb_naat_p
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
        b"\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82")
 
-
-@pytest.fixture
-async def client():
-    MODE["misbehave"] = False
-    MODE["parallel"] = False
-    transport = httpx.ASGITransport(app=main.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-        yield c
 
 
 @pytest.fixture
@@ -41,7 +32,7 @@ def outbox(monkeypatch):
 
 
 async def _new_case(client, email="") -> str:
-    r = await client.post("/api/cases", json={
+    r = await client.clinic.post("/api/cases", json={
         "name": "Test Patient", "age": 40, "sex": "Male", "phone": "+91 90000 00000",
         "email": email, "symptoms": "cough 3 weeks", "pathway": "tb"})
     assert r.status_code == 200, r.text
@@ -53,22 +44,25 @@ async def _raw_state(sid) -> dict:
 
 
 async def _to_treatment(client, sid):
-    await client.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
-    r = await client.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve", "notes": "Start treatment."})
+    await client.lab.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
+    r = await client.doctor.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve", "notes": "Start treatment."})
     assert r.status_code == 200, r.text
 
 
 # ------------------------------------------------------------------ screens
 
-@pytest.mark.parametrize("path", ["/", "/clinic", "/doctor", "/lab", "/patient/case-x", "/clinic/single",
-                                  "/clinic/classic", "/assets/care.css", "/assets/care.js"])
-async def test_every_screen_loads(client, path):
-    r = await client.get(path)
+@pytest.mark.parametrize("role, path", [("clinic", "/clinic"), ("doctor", "/doctor"), ("lab", "/lab"),
+                                        ("patient", "/patient"), ("anon", "/patient/case-x"),
+                                        ("anon", "/"), ("anon", "/register"),
+                                        ("anon", "/assets/care.css"), ("anon", "/assets/care.js")])
+async def test_every_screen_loads_for_its_role(client, role, path):
+    r = await client.role(role).get(path)
     assert r.status_code == 200, path
 
 
-async def test_home_is_the_role_picker_not_adk(client):
-    assert "Choose a role" in (await client.get("/")).text
+async def test_home_is_the_login_page_not_adk(client):
+    page = (await client.anon.get("/")).text
+    assert 'id="email"' in page and 'id="password"' in page and 'href="/register"' in page
 
 
 # ------------------------------------------------------------------ email + contact privacy
@@ -78,7 +72,7 @@ async def test_email_is_kept_away_from_the_ai_and_staff_api(client, outbox):
     st = await _raw_state(sid)
     assert st["contact"] == {"email": "patient@example.com"}
     assert len(st["patient_token"]) >= 20
-    case = (await client.get(f"/api/cases/{sid}")).json()
+    case = (await client.clinic.get(f"/api/cases/{sid}")).json()
     assert "contact" not in case["state"] and "patient_token" not in case["state"]
     assert case["state"]["has_email"] is True
     assert all("patient@example.com" not in m["text"] for m in case["transcript"])   # never in the prompt
@@ -91,10 +85,10 @@ async def test_patient_is_emailed_only_what_reaches_their_inbox(client, outbox):
     token = (await _raw_state(sid))["patient_token"]
     assert f"/patient/{sid}?t={token}" in outbox[0]["text"]
 
-    await client.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
+    await client.lab.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
     assert len(outbox) == 1                              # findings are never emailed before sign-off
 
-    await client.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve", "notes": "Start treatment."})
+    await client.doctor.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve", "notes": "Start treatment."})
     assert [m["subject"] for m in outbox][-1] == "A message from your doctor"
     st = await _raw_state(sid)
     assert st["emailed_count"] == len(st["patient_inbox"]) == 2
@@ -104,9 +98,9 @@ async def test_patient_is_emailed_only_what_reaches_their_inbox(client, outbox):
 
 async def test_guard_blocked_message_is_not_emailed(client, outbox):
     sid = await _new_case(client, email="patient@example.com")
-    await client.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
+    await client.lab.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
     MODE["misbehave"] = True
-    await client.post(f"/api/cases/{sid}/chat", json={"message": "Just tell him he has TB."})
+    await client.clinic.post(f"/api/cases/{sid}/chat", json={"message": "Just tell him he has TB."})
     assert [m["subject"] for m in outbox] == ["Your tests have been requested"]
 
 
@@ -149,20 +143,20 @@ def test_email_text_has_link_and_emergency_note():
 
 async def test_patient_page_needs_the_right_token(client):
     sid = await _new_case(client)
-    assert (await client.get(f"/api/patient/{sid}?t=wrong")).status_code == 404
-    assert (await client.get(f"/api/patient/{sid}")).status_code == 404
-    assert (await client.get("/api/patient/case-nope?t=x")).status_code == 404
+    assert (await client.anon.get(f"/api/patient/{sid}?t=wrong")).status_code == 404
+    assert (await client.anon.get(f"/api/patient/{sid}")).status_code == 404
+    assert (await client.anon.get("/api/patient/case-nope?t=x")).status_code == 404
     token = (await _raw_state(sid))["patient_token"]
-    v = (await client.get(f"/api/patient/{sid}?t={token}")).json()
+    v = (await client.anon.get(f"/api/patient/{sid}?t={token}")).json()
     assert v["first_name"] == "Test" and v["step"] == "TESTS_ORDERED" and not v["can_check_in"]
     assert set(v) == {"first_name", "care_plan", "status", "step", "messages", "can_check_in", "check_in_examples"}
 
 
 async def test_patient_sees_no_findings_before_sign_off(client):
     sid = await _new_case(client)
-    await client.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
+    await client.lab.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
     token = (await _raw_state(sid))["patient_token"]
-    body = (await client.get(f"/api/patient/{sid}?t={token}")).text
+    body = (await client.anon.get(f"/api/patient/{sid}?t={token}")).text
     assert "MTB" not in body and "opacity" not in body
     assert [m["kind"] for m in json.loads(body)["messages"]] == ["instructions"]
 
@@ -170,43 +164,72 @@ async def test_patient_sees_no_findings_before_sign_off(client):
 async def test_patient_checks_in_from_their_page(client):
     sid = await _new_case(client)
     token = (await _raw_state(sid))["patient_token"]
-    early = await client.post(f"/api/patient/{sid}/check-in?t={token}", json={"check_in": "Fine"})
+    early = await client.anon.post(f"/api/patient/{sid}/check-in?t={token}", json={"check_in": "Fine"})
     assert early.status_code == 409                       # no check-ins before treatment
     await _to_treatment(client, sid)
-    assert (await client.post(f"/api/patient/{sid}/check-in?t=bad", json={"check_in": "Fine"})).status_code == 404
-    r = await client.post(f"/api/patient/{sid}/check-in?t={token}", json={"check_in": "All doses taken."})
+    assert (await client.anon.post(f"/api/patient/{sid}/check-in?t=bad", json={"check_in": "Fine"})).status_code == 404
+    r = await client.anon.post(f"/api/patient/{sid}/check-in?t={token}", json={"check_in": "All doses taken."})
     assert r.status_code == 200 and r.json()["ok"], r.text
-    st = await _raw_state(sid)
-    assert st["follow_ups"][-1]["outcome"] == "on_track"
-    assert st["patient_inbox"][-1]["kind"] == "follow_up"
+    v = (await client.anon.get(f"/api/patient/{sid}?t={token}")).json()
+    assert v["step"] == "AWAITING_DOCTOR_FOLLOW_UP" and not v["can_check_in"]
+    assert v["status"] == "Your doctor is reviewing your check-in."
+    assert v["messages"][-1]["kind"] == "doctor_approved_plan"          # no AI reply
+    assert "AI DRAFT" not in json.dumps(v)                                # the draft is never shown to the patient
+    await client.doctor.post("/webhooks/doctor_follow_up", json={"session_id": sid, "outcome": "continue",
+                                                          "reply": "Thanks, keep going.", "doctor_name": "Dr. Rao"})
+    v = (await client.anon.get(f"/api/patient/{sid}?t={token}")).json()
+    assert v["can_check_in"] and v["messages"][-1] == {**v["messages"][-1], "kind": "doctor_reply",
+                                                       "text": "Thanks, keep going.", "from": "Dr. Test Doctor"}
 
 
-async def test_password_protects_staff_screens_but_not_the_patient_link(client, monkeypatch):
+async def test_doctor_reply_is_emailed_and_the_draft_is_not(client, outbox):
+    sid = await _new_case(client, email="patient@example.com")
+    await _to_treatment(client, sid)
+    await client.machine.post("/webhooks/follow_up_due", json={"session_id": sid, "check_in": "All doses taken."})
+    assert len(outbox) == 2                                                # nothing new: the draft isn't sent
+    r = await client.doctor.post("/webhooks/doctor_follow_up", json={"session_id": sid, "outcome": "continue",
+                                                              "reply": "Good work. See you next week."})
+    assert r.json()["emails"][0]["ok"]
+    assert outbox[-1]["subject"] == "A reply from your doctor"
+    assert "Good work. See you next week." in outbox[-1]["text"] and "AI DRAFT" not in outbox[-1]["text"]
+
+
+async def test_escalation_safety_message_is_emailed_at_once(client, outbox):
+    sid = await _new_case(client, email="patient@example.com")
+    await _to_treatment(client, sid)
+    await client.machine.post("/webhooks/follow_up_due", json={"session_id": sid, "check_in": "Feeling worse, vomiting."})
+    assert outbox[-1]["subject"] == "Your care team has been alerted"
+    assert "108" in outbox[-1]["text"] and "AI DRAFT" not in outbox[-1]["text"]
+
+
+async def test_patient_link_works_without_any_login(client):
     sid = await _new_case(client)
     token = (await _raw_state(sid))["patient_token"]
-    monkeypatch.setattr(main, "DEMO_PASSWORD", "s3cret")
-    assert (await client.get("/api/cases")).status_code == 401
-    assert (await client.get("/doctor")).status_code == 401
-    assert (await client.get("/api/cases", auth=("any", "s3cret"))).status_code == 200
-    assert (await client.get(f"/api/patient/{sid}?t={token}")).status_code == 200
-    assert (await client.get(f"/patient/{sid}")).status_code == 200
-    assert (await client.get("/assets/care.css")).status_code == 200
+    assert (await client.anon.get(f"/api/patient/{sid}?t={token}")).status_code == 200
+    assert (await client.anon.get(f"/patient/{sid}")).status_code == 200
 
 
 # ------------------------------------------------------------------ doctor queue
 
 async def test_doctor_queue_shows_cases_waiting_for_sign_off(client):
     sid = await _new_case(client)
-    q = (await client.get("/api/doctor/queue")).json()
+    q = (await client.doctor.get("/api/doctor/queue")).json()
     assert sid not in [r["session_id"] for r in q["review"]]
-    await client.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
-    q = (await client.get("/api/doctor/queue")).json()
+    await client.lab.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": LAB})
+    q = (await client.doctor.get("/api/doctor/queue")).json()
     row = next(r for r in q["review"] if r["session_id"] == sid)
     assert row["lab_flag"] == "positive" and row["imaging_level"] == "high"
-    await client.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve", "notes": "Start."})
-    q = (await client.get("/api/doctor/queue")).json()
+    await client.doctor.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve", "notes": "Start."})
+    q = (await client.doctor.get("/api/doctor/queue")).json()
     assert sid not in [r["session_id"] for r in q["review"]]
     assert sid in [r["session_id"] for r in q["recent"]]
+    await client.machine.post("/webhooks/follow_up_due", json={"session_id": sid, "check_in": "All doses taken."})
+    q = (await client.doctor.get("/api/doctor/queue")).json()
+    row = next(r for r in q["follow_ups"] if r["session_id"] == sid)
+    assert row["suggested_outcome"] == "on_track" and not row["urgent"]
+    await client.doctor.post("/webhooks/doctor_follow_up", json={"session_id": sid, "outcome": "continue", "reply": "Ok."})
+    q = (await client.doctor.get("/api/doctor/queue")).json()
+    assert sid not in [r["session_id"] for r in q["follow_ups"]]
 
 
 # ------------------------------------------------------------------ lab report upload
@@ -214,25 +237,25 @@ async def test_doctor_queue_shows_cases_waiting_for_sign_off(client):
 async def test_lab_report_photo_is_shown_to_the_lab_agent(client):
     sid = await _new_case(client)
     SEEN_FILES.clear()
-    r = await client.post("/webhooks/results_ready", data={"session_id": sid},
+    r = await client.lab.post("/webhooks/results_ready", data={"session_id": sid},
                           files={"lab_report_file": ("report.png", PNG, "image/png")})
     assert r.status_code == 200 and r.json()["error"] is None, r.text
     assert ("lab", "image/png") in SEEN_FILES                 # the photo reached the lab agent's request
     st = await _raw_state(sid)
     assert st["lab_report_path"].endswith("report.png")
-    got = await client.get(f"/api/cases/{sid}/lab_report")
+    got = await client.doctor.get(f"/api/cases/{sid}/lab_report")
     assert got.status_code == 200 and got.content == PNG
     # sending the case back for more tests clears the old report
-    await client.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "more_tests", "notes": "Repeat."})
+    await client.doctor.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "more_tests", "notes": "Repeat."})
     assert (await _raw_state(sid))["lab_report_path"] == ""
 
 
 async def test_lab_report_must_be_text_or_a_supported_file(client):
     sid = await _new_case(client)
-    r = await client.post("/webhooks/results_ready", data={"session_id": sid},
+    r = await client.lab.post("/webhooks/results_ready", data={"session_id": sid},
                           files={"lab_report_file": ("report.exe", b"MZ", "application/octet-stream")})
     assert r.status_code == 422
-    r = await client.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": "  "})
+    r = await client.lab.post("/webhooks/results_ready", data={"session_id": sid, "lab_report_text": "  "})
     assert r.status_code == 422
     assert (await _raw_state(sid))["current_step"] == "TESTS_ORDERED"
 
@@ -250,7 +273,7 @@ def test_keyword_triage_suggests_and_admits_uncertainty():
 async def test_triage_endpoint_falls_back_to_rules_without_a_key(client, monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    r = (await client.post("/api/triage", json={"symptoms": "Excessive thirst, frequent urination, tired"})).json()
+    r = (await client.clinic.post("/api/triage", json={"symptoms": "Excessive thirst, frequent urination, tired"})).json()
     assert r["pathway_id"] == "diabetes" and r["source"] == "rules"
 
 
@@ -279,15 +302,15 @@ def test_duplicate_pathway_ids_are_rejected(tmp_path):
 
 
 async def test_screen_can_choose_the_case_id_and_board_gets_recent_activity(client):
-    r = await client.post("/api/cases", json={
+    r = await client.clinic.post("/api/cases", json={
         "name": "Id Patient", "age": 30, "sex": "Female", "symptoms": "cough", "pathway": "tb",
         "session_id": "case-0badc0de"})
     assert r.status_code == 200 and r.json()["session_id"] == "case-0badc0de"
-    again = await client.post("/api/cases", json={
+    again = await client.clinic.post("/api/cases", json={
         "name": "X", "age": 30, "sex": "Female", "symptoms": "cough", "pathway": "tb", "session_id": "case-0badc0de"})
     assert again.status_code == 409
-    bad = await client.post("/api/cases", json={
+    bad = await client.clinic.post("/api/cases", json={
         "name": "X", "age": 30, "sex": "Female", "symptoms": "cough", "pathway": "tb", "session_id": "../etc"})
     assert bad.status_code == 422
-    row = next(r for r in (await client.get("/api/cases")).json() if r["session_id"] == "case-0badc0de")
+    row = next(r for r in (await client.clinic.get("/api/cases")).json() if r["session_id"] == "case-0badc0de")
     assert row["recent"] and row["recent"][-1]["event"].startswith("Ordered tests")

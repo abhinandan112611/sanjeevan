@@ -182,7 +182,7 @@
     <button class="new" id="btn-new">+ New patient</button>
     <h2>Patient register</h2>
     <ul class="files" id="case-list"></ul>
-    <p class="lede" style="margin-top:18px"><a href="/dev-ui/" target="_blank" rel="noopener" style="color:inherit">ADK trace viewer</a> · <a href="/" style="color:inherit">All screens</a></p>
+    <p class="lede" style="margin-top:18px"><a href="/dev-ui/" target="_blank" rel="noopener" style="color:inherit">ADK trace viewer</a> · <a href="/" style="color:inherit">My screen</a></p>
   </aside>
 
   <!-- ================= SHEET ================= -->
@@ -314,14 +314,34 @@
   <button class="btn wide" id="btn-checkin">Send check-in</button>
   <div class="note" id="ev-err" role="alert"></div>
 </template>
+<template id="tpl-followup">
+  <div class="from">Doctor · check-in to review</div>
+  <h3>Reply to the check-in, doctor</h3>
+  <p class="lede">The coordinator only drafted this. The patient receives exactly what you send, signed by you.</p>
+  <label>The patient wrote</label>
+  <p class="lede" id="f-checkin" style="font-style:italic"></p>
+  <label>AI suggestion (not sent)</label>
+  <p class="lede" id="f-ai"></p>
+  <label for="f-reply">Your reply</label>
+  <textarea id="f-reply"></textarea>
+  <label for="f-outcome">Outcome</label>
+  <select id="f-outcome">
+    <option value="continue">Continue treatment</option>
+    <option value="completed">Mark course completed</option>
+    <option value="escalate">Escalate</option>
+  </select>
+  <button class="btn sign wide" id="btn-send" style="margin-top:10px">Send reply to patient</button>
+  <div class="sigline">Dr. Demo</div><div class="sigcap">Signature</div>
+  <div class="note" id="ev-err" role="alert"></div>
+</template>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let current = null, mode = "none", data = null, busy = false, lastStampKey = "", sinceTs = null, tab = "file", samples = { xrays: [], lab_reports: [] };
 
-const ORDER = ["INTAKE", "TESTS_ORDERED", "RESULTS_RECEIVED", "AWAITING_DOCTOR_REVIEW", "DOCTOR_APPROVED", "TREATMENT_ACTIVE", "FOLLOW_UP_DUE", "END"];
-const TRAIL = ["Admitted", "Tests", "Results", "Doctor review", "Approved", "Treatment", "Check-in", "Closed"];
-const GATE = { TESTS_ORDERED: "results", AWAITING_DOCTOR_REVIEW: "doctor", TREATMENT_ACTIVE: "checkin" };
+const ORDER = ["INTAKE", "TESTS_ORDERED", "RESULTS_RECEIVED", "AWAITING_DOCTOR_REVIEW", "DOCTOR_APPROVED", "TREATMENT_ACTIVE", "FOLLOW_UP_DUE", "AWAITING_DOCTOR_FOLLOW_UP", "END"];
+const TRAIL = ["Admitted", "Tests", "Results", "Doctor review", "Approved", "Treatment", "Check-in", "Doctor reply", "Closed"];
+const GATE = { TESTS_ORDERED: "results", AWAITING_DOCTOR_REVIEW: "doctor", TREATMENT_ACTIVE: "checkin", AWAITING_DOCTOR_FOLLOW_UP: "followup" };
 const STAMP = {
   INTAKE:                 ["grey",  "New admission",          "being registered"],
   TESTS_ORDERED:          ["blue",  "Awaiting lab results",   "asleep"],
@@ -330,6 +350,7 @@ const STAMP = {
   DOCTOR_APPROVED:        ["amber", "Plan approved",          "patient not yet told"],
   TREATMENT_ACTIVE:       ["green", "On treatment",           "asleep until next check-in"],
   FOLLOW_UP_DUE:          ["amber", "Check-in received",      "not yet assessed"],
+  AWAITING_DOCTOR_FOLLOW_UP: ["red", "Check-in with the doctor", "AI drafted a reply · doctor replies · asleep"],
   ESCALATED:              ["red solid", "Escalated to doctor", "a warning sign was reported"],
   COMPLETED:              ["green", "Pathway completed",      "file closed"],
 };
@@ -339,11 +360,11 @@ const RESUME = {
   DOCTOR_APPROVED: "The doctor signed, but the patient hasn't been told yet.",
   FOLLOW_UP_DUE: "The check-in is saved, but hasn't been assessed yet.",
 };
-const ACTOR = { agent: "Coordinator", lab_agent: "Lab agent", imaging_agent: "Imaging agent", webhook: "Outside event", guard: "Safety guard" };
+const ACTOR = { agent: "Coordinator", lab_agent: "Lab agent", imaging_agent: "Imaging agent", webhook: "Outside event", guard: "Safety guard", email: "Email", doctor: "Doctor" };
 const AUTHOR = { care_pathway_coordinator: "Coordinator", lab_agent: "Lab agent", imaging_agent: "Imaging agent" };
-const STEP_DOT = { TESTS_ORDERED: "var(--blue)", AWAITING_DOCTOR_REVIEW: "var(--red)", TREATMENT_ACTIVE: "var(--green)", ESCALATED: "var(--red)", COMPLETED: "var(--green)" };
+const STEP_DOT = { TESTS_ORDERED: "var(--blue)", AWAITING_DOCTOR_REVIEW: "var(--red)", TREATMENT_ACTIVE: "var(--green)", AWAITING_DOCTOR_FOLLOW_UP: "var(--red)", ESCALATED: "var(--red)", COMPLETED: "var(--green)" };
 const STEP_TEXT = { INTAKE: "Admitting", TESTS_ORDERED: "Awaiting lab", RESULTS_RECEIVED: "Results in", AWAITING_DOCTOR_REVIEW: "Awaiting doctor",
-  DOCTOR_APPROVED: "Plan approved", TREATMENT_ACTIVE: "On treatment", FOLLOW_UP_DUE: "Check-in", ESCALATED: "Escalated", COMPLETED: "Closed" };
+  DOCTOR_APPROVED: "Plan approved", TREATMENT_ACTIVE: "On treatment", FOLLOW_UP_DUE: "Check-in", AWAITING_DOCTOR_FOLLOW_UP: "Check-in to review", ESCALATED: "Escalated", COMPLETED: "Closed" };
 let PATHWAYS = {};   // loaded from /api/pathways, which reads agents/care_pathway/pathways.py
 const pw = (id) => PATHWAYS[id] || null;
 const CHECKIN_LABELS = { on_track: "On track", warning: "Warning signs", finished: "Course finished" };
@@ -500,13 +521,18 @@ function renderPlan(st) {
   }
 }
 
+const OUTCOME = { on_track: ["green", "on track"], continue: ["green", "continue treatment"], escalate: ["red", "escalate"], completed: ["green", "course completed"] };
 function renderFollowUp(st) {
-  const fus = st.follow_ups || [];
-  const tone = { on_track: ["green", "on track"], escalate: ["red", "escalated"], completed: ["green", "completed"] };
-  $("c-followup").innerHTML = fus.length ? fus.slice().reverse().map(f => {
-    const [c, t] = tone[f.outcome] || ["grey", f.outcome];
-    return `<div class="fu"><small>${esc(dayTime(f.ts))}</small><q>${esc(f.check_in)}</q><p style="margin-top:4px"><span class="flag ${c}">${t}</span>${esc(f.summary)}</p></div>`;
-  }).join("") : `<p class="pending">${st.current_step === "TREATMENT_ACTIVE" ? "Waiting for the first check-in." : "Starts once treatment begins."}</p>`;
+  const fus = st.follow_ups || [], p = st.pending_follow_up || {};
+  const pending = p.ts ? `<div class="fu"><small>${esc(dayTime(p.ts))} · waiting for the doctor's reply</small><q>${esc(p.check_in)}</q>
+    <p style="margin-top:4px"><span class="flag ${(OUTCOME[p.suggested_outcome] || ["grey"])[0]}">AI suggests: ${esc((OUTCOME[p.suggested_outcome] || [, p.suggested_outcome])[1])}</span>${esc(p.summary)}</p></div>` : "";
+  const done = fus.slice().reverse().map(f => {
+    const [c, t] = OUTCOME[f.outcome] || ["grey", f.outcome];
+    const ai = f.suggested_outcome ? ` <span style="font:12.5px var(--sans);color:var(--ink-2)">(AI suggested ${esc((OUTCOME[f.suggested_outcome] || [, f.suggested_outcome])[1])})</span>` : "";
+    const reply = f.reply ? `<div class="signed" style="margin-top:6px"><p>${esc(f.reply)}</p><div class="sig">Replied — ${esc(f.doctor || "Doctor")}</div></div>` : "";
+    return `<div class="fu"><small>${esc(dayTime(f.ts))}</small><q>${esc(f.check_in)}</q><p style="margin-top:4px"><span class="flag ${c}">${esc(t)}</span>${esc(f.summary)}${ai}</p>${reply}</div>`;
+  }).join("");
+  $("c-followup").innerHTML = pending + done || `<p class="pending">${st.current_step === "TREATMENT_ACTIVE" ? "Waiting for the first check-in." : "Starts once treatment begins."}</p>`;
 }
 
 function renderConversation(transcript) {
@@ -532,14 +558,14 @@ function renderAudit(log) {
 }
 
 function renderInbox(st) {
-  const KIND = { instructions: ["Test instructions", ""], doctor_approved_plan: ["From your doctor", "ok"], follow_up: ["Check-in reply", ""], escalation_notice: ["Care team", "alert"] };
+  const KIND = { instructions: ["Test instructions", ""], doctor_approved_plan: ["From your doctor", "ok"], follow_up: ["Check-in reply", ""], doctor_reply: ["From your doctor", "ok"], escalation_notice: ["Care team", "alert"] };
   const inbox = st ? st.patient_inbox || [] : [];
   const name = st?.patient?.name;
   const approved = st?.doctor_decision?.decision === "approve";
   const lock = st && st.tests_ordered?.length && !approved && !["ESCALATED", "COMPLETED"].includes(st.current_step)
     ? `<div class="locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Results appear here after your doctor reviews them.</div>` : "";
   $("inbox").innerHTML = `<div class="notch"></div><div class="sms-from">City Clinic${name ? " → " + esc(name.split(" ")[0]) : ""}</div>` +
-    inbox.map(m => { const [k, c] = KIND[m.kind] || [m.kind, ""]; return `<div class="sms ${c}"><span class="k">${k} · ${esc(dayTime(m.ts))}</span>${esc(m.text)}</div>`; }).join("") +
+    inbox.map(m => { const [kind, c] = KIND[m.kind] || [m.kind, ""]; const k = m.kind === "doctor_reply" && m.from ? "From " + esc(m.from) : kind; return `<div class="sms ${c}"><span class="k">${k} · ${esc(dayTime(m.ts))}</span>${esc(m.text)}</div>`; }).join("") +
     (lock || (inbox.length ? "" : `<p style="text-align:center;color:#77817F;font-size:13px;padding-top:30px">No messages yet.</p>`));
 }
 
@@ -567,6 +593,7 @@ function renderAction() {
     if (gate === "results") wireResults();
     if (gate === "doctor") wireDoctor();
     if (gate === "checkin") wireCheckin();
+    if (gate === "followup") wireFollowUp();
     return;
   }
   if (key === "end") {
@@ -606,6 +633,17 @@ function wireCheckin() {
   $("c-preset").onchange = () => { $("c-text").value = $("c-preset").value; };
   $("btn-checkin").onclick = () => run(() => api("/webhooks/follow_up_due", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: current, check_in: $("c-text").value }) }), $("ev-err"));
+}
+
+function wireFollowUp() {
+  const p = data.state.pending_follow_up || {};
+  $("f-checkin").textContent = `"${p.check_in || data.state.latest_check_in || ""}"`;
+  $("f-ai").textContent = `${(OUTCOME[p.suggested_outcome] || [, p.suggested_outcome || "none"])[1]}. ${p.summary || ""}` +
+    (p.urgent ? " The fixed safety message has already been sent to the patient." : "");
+  $("f-reply").value = p.draft_reply || "";
+  $("f-outcome").value = { on_track: "continue", completed: "completed", escalate: "escalate" }[p.suggested_outcome] || "continue";
+  $("btn-send").onclick = () => run(() => api("/webhooks/doctor_follow_up", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: current, outcome: $("f-outcome").value, reply: $("f-reply").value, doctor_name: "Dr. Demo" }) }), $("ev-err"));
 }
 
 /* ---------------- tabs ---------------- */

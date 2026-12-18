@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Register · Care Pathway</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/care.css">
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a></header>
+<main class="authwrap wide">
+  <h1>Create your patient account</h1>
+  <p class="lede">See your messages from the clinic and send your check-ins. Use the same email you give at the clinic desk, so your case can be linked to you.</p>
+  <form class="authcard" id="form" novalidate>
+    <label for="full_name">Full name</label>
+    <input id="full_name" autocomplete="name" maxlength="100" required aria-describedby="e-full_name">
+    <p class="ferr" id="e-full_name" role="alert"></p>
+
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="e-email">
+    <p class="ferr" id="e-email" role="alert"></p>
+
+    <div class="pair2">
+      <div>
+        <label for="phone">Mobile number</label>
+        <input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" maxlength="20" required aria-describedby="e-phone">
+        <p class="ferr" id="e-phone" role="alert"></p>
+      </div>
+      <div>
+        <label for="date_of_birth">Date of birth</label>
+        <input id="date_of_birth" type="date" autocomplete="bday" required aria-describedby="e-date_of_birth">
+        <p class="ferr" id="e-date_of_birth" role="alert"></p>
+      </div>
+    </div>
+
+    <label for="sex">Sex</label>
+    <select id="sex" required aria-describedby="e-sex">
+      <option value="">Choose…</option><option>Male</option><option>Female</option><option>Other</option>
+    </select>
+    <p class="ferr" id="e-sex" role="alert"></p>
+
+    <div class="pair2">
+      <div>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="e-password p-hint">
+        <p class="ferr" id="e-password" role="alert"></p>
+      </div>
+      <div>
+        <label for="confirm_password">Confirm password</label>
+        <input id="confirm_password" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="e-confirm_password">
+        <p class="ferr" id="e-confirm_password" role="alert"></p>
+      </div>
+    </div>
+    <p class="hint" id="p-hint">8 to 128 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.</p>
+
+    <button class="btn" id="btn-register" type="submit">Create account</button>
+    <div class="note" id="err" role="alert"></div>
+  </form>
+  <p class="authalt">Already registered? <a href="/">Log in</a></p>
+  <p class="authalt" style="font-size:12.5px">Research prototype. Use made-up details, never real patient data.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["full_name", "email", "phone", "date_of_birth", "sex", "password", "confirm_password"];
+const EMAIL_RE = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+$("date_of_birth").max = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+
+/* The same rules the server applies (server/auth.py validate_registration). */
+function check() {
+  const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
+  const e = {};
+  const name = v.full_name.trim().replace(/\s+/g, " ");
+  if (!name) e.full_name = "Enter your full name.";
+  else if (name.length < 2 || name.length > 100) e.full_name = "Name must be 2 to 100 characters.";
+  else if (!/^[\p{L} .'\-]+$/u.test(name) || !/\p{L}/u.test(name)) e.full_name = "Use letters, spaces and . ' - only.";
+
+  const email = v.email.trim().toLowerCase();
+  if (!email) e.email = "Enter your email address.";
+  else if (email.length > 254) e.email = "Email must be 254 characters or fewer.";
+  else if (!EMAIL_RE.test(email)) e.email = "Enter a valid email address, like name@example.com.";
+
+  const phone = v.phone.replace(/[\s-]/g, "");
+  if (!phone) e.phone = "Enter your mobile number.";
+  else if (!/^(\+91)?[6-9]\d{9}$/.test(phone)) e.phone = "Enter a 10-digit Indian mobile number starting with 6-9 (optionally +91).";
+
+  if (!v.date_of_birth) e.date_of_birth = "Enter your date of birth.";
+  else {
+    const d = new Date(v.date_of_birth + "T00:00:00"), today = new Date(); today.setHours(0, 0, 0, 0);
+    if (isNaN(d)) e.date_of_birth = "Enter a real date.";
+    else if (d >= today) e.date_of_birth = "Date of birth must be in the past.";
+    else {
+      let age = today.getFullYear() - d.getFullYear();
+      if (today.getMonth() < d.getMonth() || (today.getMonth() === d.getMonth() && today.getDate() < d.getDate())) age--;
+      if (age > 120) e.date_of_birth = "Age must be between 0 and 120.";
+    }
+  }
+  if (!["Male", "Female", "Other"].includes(v.sex)) e.sex = "Choose Male, Female or Other.";
+
+  const pw = v.password;
+  if (!pw) e.password = "Choose a password.";
+  else if (pw.length < 8 || pw.length > 128) e.password = "Password must be 8 to 128 characters.";
+  else {
+    const missing = [[/[A-Z]/, "an uppercase letter"], [/[a-z]/, "a lowercase letter"], [/\d/, "a digit"], [/[^A-Za-z0-9\s]/, "a symbol"]]
+      .filter(([re]) => !re.test(pw)).map(([, l]) => l);
+    if (missing.length) e.password = "Password needs " + missing.join(", ") + ".";
+  }
+  if (!v.confirm_password) e.confirm_password = "Type your password again.";
+  else if (v.confirm_password !== pw) e.confirm_password = "Passwords don't match.";
+  return [e, { ...v, full_name: name, email }];
+}
+function show(errors, only) {
+  for (const f of only || FIELDS) {
+    $("e-" + f).textContent = errors[f] || "";
+    $(f).setAttribute("aria-invalid", errors[f] ? "true" : "false");
+  }
+}
+const touched = new Set();
+for (const f of FIELDS) $(f).addEventListener("blur", () => { touched.add(f); show(check()[0], [...touched]); });
+
+$("form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  $("err").textContent = "";
+  const [errors, body] = check();
+  show(errors);
+  if (Object.keys(errors).length) { $(Object.keys(errors)[0]).focus(); return; }
+  $("btn-register").disabled = true; $("btn-register").textContent = "Creating your account…";
+  try {
+    const res = await fetch("/api/auth/register", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (res.ok) { location.href = out.redirect || "/patient"; return; }
+    if (out.errors) { show(out.errors); const first = FIELDS.find(f => out.errors[f]); if (first) $(first).focus(); }
+    $("err").textContent = out.detail || "Could not create your account. Please try again.";
+  } catch { $("err").textContent = "Could not reach the server. Please try again."; }
+  finally { $("btn-register").disabled = false; $("btn-register").textContent = "Create account"; }
+};
+$("full_name").focus();
+</script>
+</body>
+</html>

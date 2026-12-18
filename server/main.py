@@ -1,38 +1,42 @@
-"""FastAPI server: role-based screens, case API, webhooks, patient portal, ADK dev UI.
+"""FastAPI server: logins, role-based screens, case API, webhooks, patient portal.
 
 Run from the project root:
     uvicorn server.main:app --port 8000
-Then open http://127.0.0.1:8000/  (pick a role; ADK's own dev UI is at /dev-ui/)
+Then open http://127.0.0.1:8000/ and log in (staff accounts: scripts/seed_users.py).
 
-Screens:
-    /                 role picker
-    /clinic           clinic dashboard + case files + coordinator chat (staff)
-    /doctor           doctor's review queue (approve / ask for more tests)
-    /lab              lab system simulator (sends results)
-    /patient/<case>   the patient's own page, opened from the link in their email
-    /clinic/single    the earlier one-screen demo console (fallback)
+Screens (each needs a login with the right role, enforced on the server):
+    /                 login (a logged-in user is sent to their own screen)
+    /register         patient self-registration (always creates a PATIENT account)
+    /clinic           clinic desk: board, admissions, case files, coordinator chat   clinic_staff
+    /doctor           review queue: sign-off, further tests, check-in replies         doctor
+    /lab              lab: send results                                              lab_staff
+    /patient          the patient's own cases                                        patient
+    /patient/<case>   one case for the patient (their login, or the private email link)
+    /clinic/single, /clinic/classic, /dev-ui, /docs   only with DEV_MODE=true, staff only
 
 Settings (environment variables or .env):
     GOOGLE_API_KEY     Gemini API key
-    SESSION_DB_URI     database for cases; SQLite file by default, or a Supabase
+    SESSION_DB_URI     database for cases AND users; SQLite file by default, or a Supabase
                        postgresql://... URI (Session pooler) when deployed
-    DEMO_PASSWORD      if set, staff screens ask for this password (patient pages use their link)
+    SESSION_SECRET     keys the stored hash of each login token (set it; see server/auth.py)
+    WEBHOOK_TOKEN      optional: machines may call /webhooks/* with an X-Webhook-Token header
+    DEV_MODE           "true" only on your own laptop: demo pages, dev UI and docs for staff
     RESEND_API_KEY, EMAIL_FROM, PUBLIC_BASE_URL   patient emails (see server/notify.py)
 """
 
-import base64
 import logging
 import os
 import re
 import secrets
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -55,9 +59,10 @@ from google.adk.sessions import DatabaseSessionService  # noqa: E402
 from care_pathway.agent import root_agent  # noqa: E402
 from care_pathway.pathways import PATHWAYS, get_pathway  # noqa: E402
 from care_pathway.state_schema import CareStep, initial_state  # noqa: E402
-from care_pathway.tools import AUDIT_PREFIX, merged_audit  # noqa: E402
+from care_pathway.tools import AUDIT_PREFIX, audit_entry_delta, merged_audit  # noqa: E402
 from care_pathway.triage import suggest_pathway  # noqa: E402
-from server import notify  # noqa: E402
+from server import auth, notify  # noqa: E402
+from server.auth import CLINIC, DOCTOR, LAB, PATIENT, Account, require_dev_staff, require_role  # noqa: E402
 from server.resume_handler import CaseRunner, SignalRejected  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -91,48 +96,58 @@ app: FastAPI = get_fast_api_app(
     session_db_kwargs=DB_KWARGS or None,
     web=True,
 )
-# ADK's app sends "/" to its dev UI; our role picker takes "/" instead (dev UI stays at /dev-ui/).
+# ADK's app sends "/" to its dev UI; our login page takes "/" instead.
 app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/"]
+# Everything ADK and FastAPI registered so far (dev UI, agent API, /docs): DEV_MODE + staff only.
+ADK_ROUTES = list(app.router.routes)
+app.add_middleware(auth.DevOnlyGate, routes=ADK_ROUTES)
 app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
 
-# ------------------------------------------------------------------ demo password
-# When DEMO_PASSWORD is set (always set it on a public deployment), staff screens ask for
-# it via the browser's built-in login prompt. Any username works. Patient pages are
-# reached by their private link instead (checked against the case's token).
-DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
-PUBLIC_PREFIXES = ("/patient/", "/api/patient/", "/assets/")
+# Users and logins live in the same database as the cases.
+auth.configure(SESSION_DB_URI, DB_KWARGS)
+app.include_router(auth.router)
 
 
-@app.middleware("http")
-async def protect(request: Request, call_next):
-    if DEMO_PASSWORD and not request.url.path.startswith(PUBLIC_PREFIXES):
-        supplied = ""
-        header = request.headers.get("authorization", "")
-        if header.lower().startswith("basic "):
-            try:
-                supplied = base64.b64decode(header[6:]).decode("utf-8").partition(":")[2]
-            except (ValueError, UnicodeDecodeError):
-                supplied = ""
-        if not secrets.compare_digest(supplied.encode(), DEMO_PASSWORD.encode()):
-            return Response("Password required.", status_code=401,
-                            headers={"WWW-Authenticate": 'Basic realm="Care Pathway demo"'})
-    return await call_next(request)
+@app.exception_handler(auth.LoginRequired)
+async def _to_login(request: Request, exc: auth.LoginRequired):
+    return RedirectResponse("/", status_code=303)
+
+
+@app.exception_handler(auth.PageForbidden)
+async def _forbidden_page(request: Request, exc: auth.PageForbidden):
+    account = await auth.current_account(request)
+    home = auth.HOME.get(account.role, "/") if account else "/"
+    return HTMLResponse(
+        f"""<!doctype html><meta charset="utf-8"><title>Not allowed</title><link rel="stylesheet" href="/assets/care.css">
+<main class="pt" style="max-width:520px;margin:60px auto"><section class="pt-card"><h2>This page isn't for your role</h2>
+<p class="pt-status">You're logged in, but this screen belongs to another role.</p>
+<p><a class="btn" href="{home}">Go to my screen</a></p></section></main>""", status_code=403)
 
 
 session_service = DatabaseSessionService(db_url=SESSION_DB_URI, **DB_KWARGS)
 runner = Runner(app_name=APP_NAME, agent=root_agent, session_service=session_service)
 cases = CaseRunner(runner, session_service, APP_NAME, USER_ID)
 
+# Who may do what. One place to read; every route below uses one of these.
+STAFF_VIEW = require_role(CLINIC, DOCTOR, LAB)          # lab gets a reduced view, see _lab_state
+CLINIC_ONLY = require_role(CLINIC)
+DOCTOR_ONLY = require_role(DOCTOR)
+LAB_ONLY = require_role(LAB)
+CASE_FILES = require_role(DOCTOR, CLINIC)               # X-ray and uploaded lab report files
+PATIENT_ONLY = require_role(PATIENT)
+
 
 # ------------------------------------------------------------------ helpers
 
-def _transcript(session) -> list[dict]:
+def _transcript(session, tools_only: bool = False) -> list[dict]:
     out = []
     for ev in session.events or []:
         if not ev.content or not ev.content.parts:
             continue
         text = "".join(p.text or "" for p in ev.content.parts if p.text).strip()
         calls = [c.name for c in (ev.get_function_calls() or [])]
+        if tools_only:
+            text = ""
         if text or calls:
             out.append({"author": ev.author, "text": text, "tool_calls": calls,
                         "ts": ev.timestamp})
@@ -150,6 +165,14 @@ def _safe_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:80]
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _who(account: Account) -> str:
+    return "webhook token" if account is auth.MACHINE else account.label
+
+
 def _summary_row(session) -> dict:
     """What lists and boards need about one case, without the full record."""
     st = session.state
@@ -157,6 +180,7 @@ def _summary_row(session) -> dict:
     patient = st.get("patient") or {}
     pw = get_pathway(st.get("pathway_id", ""))
     alerts = st.get("doctor_alerts") or []
+    pending = st.get("pending_follow_up") or {}
     return {
         "session_id": session.id,
         "name": patient.get("name", "(intake)"),
@@ -171,20 +195,56 @@ def _summary_row(session) -> dict:
         "imaging_level": (st.get("imaging_findings") or {}).get("suspicion_level", ""),
         "alert": alerts[-1]["summary"] if alerts else "",
         "has_email": bool((st.get("contact") or {}).get("email")),
+        "linked": bool(st.get("patient_account_id")),
+        "suggested_outcome": pending.get("suggested_outcome", ""),
+        "urgent": bool(pending.get("urgent")),
         "last_update": session.last_update_time,
         # the latest few audit lines, for the clinic desk's live activity strip
         "recent": [{"actor": a.get("actor"), "event": a.get("event"), "ts": a.get("ts")} for a in log[-4:]],
     }
 
 
+def _lab_row(session) -> dict:
+    """The lab's view of a case in a list: who and what to test, nothing clinical."""
+    row = _summary_row(session)
+    return {**row, "lab_flag": "", "imaging_level": "", "alert": "", "suggested_outcome": "",
+            "urgent": False, "recent": [], "has_email": False, "linked": False}
+
+
+INTERNAL_KEYS = ("contact", "patient_token", "patient_account_id")
+
+
 def _public_state(st: dict) -> dict:
-    """Full case for staff screens: audit merged, internal keys and contact details left out."""
+    """Full case for doctor and clinic screens: audit merged, internal keys and contact details left out."""
     state = {k: v for k, v in st.items()
-             if not k.startswith("_") and not k.startswith(AUDIT_PREFIX)
-             and k not in ("contact", "patient_token")}
+             if not k.startswith("_") and not k.startswith(AUDIT_PREFIX) and k not in INTERNAL_KEYS}
     state["audit_log"] = merged_audit(st)
     state["has_email"] = bool((st.get("contact") or {}).get("email"))
+    state["linked_account"] = bool(st.get("patient_account_id"))
     return state
+
+
+LAB_AUDIT = {"lab_agent": "Reading the lab report", "imaging_agent": "Analysing the X-ray",
+             "agent": "Coordinator at work", "guard": "An action was blocked"}
+
+
+def _lab_state(st: dict) -> dict:
+    """What the lab needs: who, which tests, where the case is. No findings, decisions or messages."""
+    patient = st.get("patient") or {}
+    audit = []
+    for a in merged_audit(st):
+        if a.get("actor") in LAB_AUDIT:
+            audit.append({**a, "event": LAB_AUDIT[a["actor"]]})
+        elif a.get("actor") == "webhook" and "results_ready" in a.get("event", ""):
+            audit.append({**a, "event": "Results received"})
+    return {
+        "patient": {k: patient.get(k) for k in ("name", "age", "sex") if k in patient},
+        "pathway_id": st.get("pathway_id", ""),
+        "current_step": st.get("current_step", CareStep.INTAKE),
+        "pending_signals": st.get("pending_signals", []),
+        "tests_ordered": st.get("tests_ordered", []),
+        "audit_log": audit,
+    }
 
 
 def _page(name: str):
@@ -193,40 +253,47 @@ def _page(name: str):
 
 # ------------------------------------------------------------------ screens
 
-@app.get("/", include_in_schema=False)
-async def home():
-    return _page("home.html")
-
-
-@app.get("/clinic", include_in_schema=False)
+@app.get("/clinic", include_in_schema=False, dependencies=[Depends(require_role(CLINIC, page=True))])
 async def clinic_ui():
     return _page("clinic.html")
 
 
-@app.get("/doctor", include_in_schema=False)
+@app.get("/doctor", include_in_schema=False, dependencies=[Depends(require_role(DOCTOR, page=True))])
 async def doctor_ui():
     return _page("doctor.html")
 
 
-@app.get("/lab", include_in_schema=False)
+@app.get("/lab", include_in_schema=False, dependencies=[Depends(require_role(LAB, page=True))])
 async def lab_ui():
     return _page("lab.html")
 
 
+@app.get("/patient", include_in_schema=False, dependencies=[Depends(require_role(PATIENT, page=True))])
+async def patient_home():
+    return _page("patient_home.html")
+
+
 @app.get("/patient/{session_id}", include_in_schema=False)
 async def patient_ui(session_id: str):
+    """Public page shell. The data API behind it checks the patient's login or private link."""
     return _page("patient.html")
 
 
-@app.get("/clinic/single", include_in_schema=False)
+@app.get("/clinic/single", include_in_schema=False, dependencies=[Depends(require_dev_staff())])
 async def clinic_single():
-    """The earlier one-screen demo console, kept as a fallback."""
+    """The earlier one-screen demo console. DEV_MODE only."""
     return _page("single.html")
 
 
-@app.get("/clinic/classic", include_in_schema=False)
+@app.get("/clinic/classic", include_in_schema=False, dependencies=[Depends(require_dev_staff())])
 async def clinic_ui_classic():
     return _page("classic.html")
+
+
+@app.get("/api/dev-mode", include_in_schema=False, dependencies=[Depends(STAFF_VIEW)])
+async def dev_mode():
+    """Lets staff screens show the demo-page links only when they work."""
+    return {"dev_mode": auth.DEV_MODE}
 
 
 # ------------------------------------------------------------------ clinic (staff) API
@@ -252,24 +319,31 @@ class NewCase(BaseModel):
     @field_validator("email")
     @classmethod
     def plausible_email(cls, value: str) -> str:
-        value = value.strip()
+        value = value.strip().lower()
         if value and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
             raise ValueError("That email address doesn't look right.")
         return value
 
 
 @app.post("/api/cases")
-async def create_case(body: NewCase):
+async def create_case(body: NewCase, user: Account = Depends(CLINIC_ONLY)):
     state = initial_state()
     state["patient_token"] = secrets.token_urlsafe(16)
     state["contact"] = {"email": body.email} if body.email else {}
+    # A registered patient with this email can see the case after logging in.
+    # Staff confirm the patient's identity in person at the desk.
+    account_id = await auth.find_patient_id(body.email)
+    if account_id:
+        state["patient_account_id"] = account_id
+    state.update(audit_entry_delta(state, "user", f"Case opened by {_who(user)}"
+                                   + ("; linked to a registered patient account" if account_id else "")))
     session_id = body.session_id or f"case-{uuid.uuid4().hex[:8]}"
     if body.session_id and await cases.get(session_id) is not None:
         raise HTTPException(409, "That case id is already taken; try again.")
     session = await session_service.create_session(
         app_name=APP_NAME, user_id=USER_ID, state=state, session_id=session_id,
     )
-    # The email address is never sent to the AI; it stays with the server for notifications.
+    # The email address and account id are never sent to the AI; they stay with the server.
     message = (
         "New patient at the front desk. "
         f"Name: {body.name}. Age: {body.age}. Sex: {body.sex}. Phone: {body.phone or 'not given'}. "
@@ -277,36 +351,41 @@ async def create_case(body: NewCase):
         "Please register the patient and order the tests."
     )
     result = await cases.run(session.id, message)
-    return {"session_id": session.id, **result}
+    return {"session_id": session.id, "linked": bool(account_id), **result}
 
 
 @app.get("/api/cases")
-async def list_cases():
+async def list_cases(user: Account = Depends(STAFF_VIEW)):
     listing = await session_service.list_sessions(app_name=APP_NAME, user_id=USER_ID)
+    lab = user.role == LAB
     rows = []
     for s in listing.sessions:
         full = await cases.get(s.id)
         if full is not None:
-            rows.append(_summary_row(full))
+            rows.append(_lab_row(full) if lab else _summary_row(full))
     rows.sort(key=lambda r: r["last_update"] or 0, reverse=True)
     return rows
 
 
 @app.get("/api/cases/{session_id}")
-async def get_case(session_id: str):
+async def get_case(session_id: str, user: Account = Depends(STAFF_VIEW)):
     session = await _require_case(session_id)
+    if user.role == LAB:
+        return {"session_id": session_id, "state": _lab_state(session.state),
+                "transcript": _transcript(session, tools_only=True), "steps": CareStep.ALL}
     return {"session_id": session_id, "state": _public_state(session.state),
             "transcript": _transcript(session), "steps": CareStep.ALL}
 
 
-@app.get("/api/cases/{session_id}/patient-link")
+@app.get("/api/cases/{session_id}/patient-link", dependencies=[Depends(CLINIC_ONLY)])
 async def patient_link(session_id: str):
     """Staff can open or copy the patient's private page (the same link the email carries)."""
     session = await _require_case(session_id)
     token = session.state.get("patient_token", "")
     return {"path": f"/patient/{session_id}?t={token}",
             "email_configured": notify.configured(),
-            "has_email": bool((session.state.get("contact") or {}).get("email"))}
+            "has_email": bool((session.state.get("contact") or {}).get("email")),
+            "linked": bool(session.state.get("patient_account_id"))}
 
 
 class ChatMessage(BaseModel):
@@ -314,9 +393,11 @@ class ChatMessage(BaseModel):
 
 
 @app.post("/api/cases/{session_id}/chat")
-async def chat(session_id: str, body: ChatMessage):
+async def chat(session_id: str, body: ChatMessage, user: Account = Depends(CLINIC_ONLY)):
     """Clinic staff talk to the coordinator (e.g. to try to skip a gate during the demo)."""
-    await _require_case(session_id)
+    session = await _require_case(session_id)
+    await cases.set_state(session_id, audit_entry_delta(session.state, "user",
+                                                        f"{_who(user)} messaged the coordinator"))
     return await cases.run(session_id, body.message)
 
 
@@ -324,19 +405,19 @@ class TriageRequest(BaseModel):
     symptoms: str
 
 
-@app.post("/api/triage")
+@app.post("/api/triage", dependencies=[Depends(CLINIC_ONLY)])
 async def triage(body: TriageRequest):
     """Suggest a pathway from the presenting complaint. Staff confirm or change it."""
     return await suggest_pathway(body.symptoms)
 
 
-@app.get("/api/pathways")
+@app.get("/api/pathways", dependencies=[Depends(STAFF_VIEW)])
 async def pathways():
     """Everything the screens need to offer a pathway. Adding one to pathways.json is enough."""
     return [p.public() for p in PATHWAYS.values()]
 
 
-@app.get("/api/samples")
+@app.get("/api/samples", dependencies=[Depends(LAB_ONLY)])
 async def samples():
     xrays = sorted(p.name for p in (SAMPLE_DIR / "xrays").glob("*")
                    if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
@@ -344,7 +425,7 @@ async def samples():
     return {"xrays": xrays, "lab_reports": reports}
 
 
-@app.get("/api/samples/lab_reports/{name}")
+@app.get("/api/samples/lab_reports/{name}", dependencies=[Depends(LAB_ONLY)])
 async def sample_report(name: str):
     path = SAMPLE_DIR / "lab_reports" / _safe_name(name)
     if not path.exists():
@@ -352,7 +433,7 @@ async def sample_report(name: str):
     return {"text": path.read_text(encoding="utf-8")}
 
 
-@app.get("/api/cases/{session_id}/xray", include_in_schema=False)
+@app.get("/api/cases/{session_id}/xray", include_in_schema=False, dependencies=[Depends(CASE_FILES)])
 async def case_xray(session_id: str):
     session = await _require_case(session_id)
     path = session.state.get("xray_path")
@@ -361,7 +442,7 @@ async def case_xray(session_id: str):
     return FileResponse(path)
 
 
-@app.get("/api/cases/{session_id}/lab_report", include_in_schema=False)
+@app.get("/api/cases/{session_id}/lab_report", include_in_schema=False, dependencies=[Depends(CASE_FILES)])
 async def case_lab_report(session_id: str):
     session = await _require_case(session_id)
     path = session.state.get("lab_report_path")
@@ -372,11 +453,11 @@ async def case_lab_report(session_id: str):
 
 # ------------------------------------------------------------------ doctor API
 
-@app.get("/api/doctor/queue")
+@app.get("/api/doctor/queue", dependencies=[Depends(DOCTOR_ONLY)])
 async def doctor_queue():
-    """Cases waiting for the doctor's decision, plus escalations needing the doctor."""
+    """Cases waiting for the doctor: sign-offs, check-ins to reply to, and escalations."""
     listing = await session_service.list_sessions(app_name=APP_NAME, user_id=USER_ID)
-    review, alerts, recent = [], [], []
+    review, follow_ups, alerts, recent = [], [], [], []
     for s in listing.sessions:
         full = await cases.get(s.id)
         if full is None:
@@ -385,19 +466,25 @@ async def doctor_queue():
         step = row["current_step"]
         if step == CareStep.AWAITING_DOCTOR_REVIEW:
             review.append(row)
+        elif step == CareStep.AWAITING_DOCTOR_FOLLOW_UP:
+            follow_ups.append(row)
         elif step == CareStep.ESCALATED:
             alerts.append(row)
         elif (full.state.get("doctor_decision") or {}).get("decision"):
             recent.append(row)
     review.sort(key=lambda r: r["since"] or "")             # longest waiting first
+    follow_ups.sort(key=lambda r: r["since"] or "")
+    follow_ups.sort(key=lambda r: not r["urgent"])          # possible warning signs on top
     alerts.sort(key=lambda r: r["since"] or "", reverse=True)
     recent.sort(key=lambda r: r["last_update"] or 0, reverse=True)
-    return {"review": review, "alerts": alerts, "recent": recent[:10]}
+    return {"review": review, "follow_ups": follow_ups, "alerts": alerts, "recent": recent[:10]}
 
 
 # ------------------------------------------------------------------ patient portal API
-# Reached by the private link in the patient's email: /patient/<case>?t=<token>.
-# Shows only what the patient is allowed to see: their own messages and a plain status.
+# A patient reaches a case in one of two ways:
+#   - logged in as a patient account the case is linked to, or
+#   - with the private link from their email: /patient/<case>?t=<token> (no account needed).
+# Both show only what the patient may see: their own messages and a plain status.
 
 PATIENT_STATUS = {
     CareStep.INTAKE: "We are registering you.",
@@ -407,22 +494,59 @@ PATIENT_STATUS = {
     CareStep.DOCTOR_APPROVED: "Your doctor has reviewed your results. A message is on its way.",
     CareStep.TREATMENT_ACTIVE: "You are on your treatment plan. Please check in below.",
     CareStep.FOLLOW_UP_DUE: "Thanks, your check-in has been received.",
+    CareStep.AWAITING_DOCTOR_FOLLOW_UP: "Your doctor is reviewing your check-in.",
     CareStep.ESCALATED: "Your care team has been alerted and a doctor will contact you.",
     CareStep.COMPLETED: "Your care pathway is complete. Take care!",
 }
 
+NOT_YOURS = "This link is not valid. Please use the link from your email, or log in."
 
-async def _patient_case(session_id: str, token: str):
+
+async def _patient_case(session_id: str, token: str, request: Request):
+    """The case, if this caller may see it as the patient. Otherwise 404 (never reveals which cases exist)."""
     session = await cases.get(session_id)
-    expected = session.state.get("patient_token", "") if session else ""
-    if not session or not expected or not secrets.compare_digest(expected.encode(), (token or "").encode()):
-        raise HTTPException(404, "This link is not valid. Please use the link from your email.")
-    return session
+    if session is None:
+        raise HTTPException(404, NOT_YOURS)
+    expected = session.state.get("patient_token", "")
+    if token and expected and secrets.compare_digest(expected.encode(), token.encode()):
+        return session, "email link"
+    account = await auth.current_account(request)
+    if account and account.role == PATIENT and session.state.get("patient_account_id") == account.id:
+        return session, f"{account.full_name} (patient)"
+    raise HTTPException(404, NOT_YOURS)
+
+
+def _patient_summary(session) -> dict:
+    st = session.state
+    step = st.get("current_step", CareStep.INTAKE)
+    pw = get_pathway(st.get("pathway_id", ""))
+    log = merged_audit(st)
+    return {
+        "session_id": session.id,
+        "care_plan": pw.name.replace("Suspected ", "").capitalize() if pw else "",
+        "status": PATIENT_STATUS.get(step, ""),
+        "step": step,
+        "opened": log[0]["ts"] if log else None,
+        "messages": len(st.get("patient_inbox", [])),
+        "can_check_in": step == CareStep.TREATMENT_ACTIVE,
+    }
+
+
+@app.get("/api/patient/cases")
+async def my_cases(user: Account = Depends(PATIENT_ONLY)):
+    """The logged-in patient's linked cases (newest first)."""
+    listing = await session_service.list_sessions(app_name=APP_NAME, user_id=USER_ID)
+    rows = []
+    for s in listing.sessions:
+        full = await cases.get(s.id)
+        if full is not None and full.state.get("patient_account_id") == user.id:
+            rows.append((full.last_update_time or 0, _patient_summary(full)))
+    return [r for _, r in sorted(rows, key=lambda x: x[0], reverse=True)]
 
 
 @app.get("/api/patient/{session_id}")
-async def patient_view(session_id: str, t: str = ""):
-    session = await _patient_case(session_id, t)
+async def patient_view(session_id: str, request: Request, t: str = ""):
+    session, _ = await _patient_case(session_id, t, request)
     st = session.state
     step = st.get("current_step", CareStep.INTAKE)
     pw = get_pathway(st.get("pathway_id", ""))
@@ -443,13 +567,14 @@ class PatientCheckIn(BaseModel):
 
 
 @app.post("/api/patient/{session_id}/check-in")
-async def patient_check_in(session_id: str, body: PatientCheckIn, t: str = ""):
-    await _patient_case(session_id, t)
+async def patient_check_in(session_id: str, body: PatientCheckIn, request: Request, t: str = ""):
+    _, via = await _patient_case(session_id, t, request)
     try:
         result = await cases.resume(
             session_id, signal="follow_up_due",
             state_delta={"current_step": CareStep.FOLLOW_UP_DUE, "latest_check_in": body.check_in},
             message="SYSTEM EVENT: A patient check-in has arrived. Assess it.",
+            who=f"the patient via {via}" if via == "email link" else via,
         )
     except SignalRejected:
         raise HTTPException(409, "Check-ins are not open right now.")
@@ -459,6 +584,8 @@ async def patient_check_in(session_id: str, body: PatientCheckIn, t: str = ""):
 
 
 # ------------------------------------------------------------------ webhooks (external events)
+# Each accepts the matching logged-in role, or a machine call with X-Webhook-Token
+# when WEBHOOK_TOKEN is set in .env.
 
 REPORT_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".pdf"}
 
@@ -470,8 +597,9 @@ async def results_ready(
     sample_xray: str = Form(""),
     xray: UploadFile | None = File(None),
     lab_report_file: UploadFile | None = File(None),
+    user: Account = Depends(require_role(LAB, webhook=True)),
 ):
-    """Called by the lab system (or the lab simulator) when test results are available."""
+    """Called by the lab system (or the lab screen) when test results are available."""
     await _require_case(session_id)
     xray_path = ""
     if xray is not None and xray.filename:
@@ -508,22 +636,28 @@ async def results_ready(
                 "lab_findings": {},
             },
             message="SYSTEM EVENT: Test results have arrived. Continue the pathway.",
+            who=_who(user),
         )
     except SignalRejected as exc:
         raise HTTPException(409, str(exc))
+
+
+def _doctor_name(user: Account, supplied: str) -> str:
+    """The logged-in doctor's own name; a free-text name is only used for machine calls."""
+    return user.full_name if user is not auth.MACHINE else (supplied.strip() or "Doctor")
 
 
 class DoctorDecision(BaseModel):
     session_id: str
     decision: Literal["approve", "more_tests"]
     notes: str = ""
-    doctor_name: str = "Doctor"
+    doctor_name: str = "Doctor"      # ignored for a logged-in doctor
 
 
 @app.post("/webhooks/doctor_decision")
-async def doctor_decision(body: DoctorDecision):
+async def doctor_decision(body: DoctorDecision, user: Account = Depends(require_role(DOCTOR, webhook=True))):
     """Called when the doctor signs off (human-in-the-loop approval gate)."""
-    decision = {"decision": body.decision, "notes": body.notes, "doctor": body.doctor_name}
+    decision = {"decision": body.decision, "notes": body.notes, "doctor": _doctor_name(user, body.doctor_name)}
     if body.decision == "approve":
         delta = {"current_step": CareStep.DOCTOR_APPROVED, "doctor_decision": decision}
         message = "SYSTEM EVENT: The doctor has approved a plan. Continue the pathway."
@@ -541,7 +675,7 @@ async def doctor_decision(body: DoctorDecision):
         message = ("SYSTEM EVENT: The doctor requested more tests. The case is waiting "
                    "for new results. Acknowledge briefly.")
     try:
-        return await cases.resume(body.session_id, "doctor_decision", delta, message)
+        return await cases.resume(body.session_id, "doctor_decision", delta, message, who=_who(user))
     except SignalRejected as exc:
         raise HTTPException(409, str(exc))
 
@@ -552,14 +686,86 @@ class CheckIn(BaseModel):
 
 
 @app.post("/webhooks/follow_up_due")
-async def follow_up_due(body: CheckIn):
-    """Called by a scheduler (weekly/monthly) with the patient's check-in answers."""
+async def follow_up_due(body: CheckIn, user: Account = Depends(require_role(webhook=True, dev_staff=True))):
+    """Called by a scheduler (weekly/monthly) with the patient's check-in answers.
+
+    Machine calls only (X-Webhook-Token); patients check in through /api/patient/<case>/check-in.
+    """
     try:
         return await cases.resume(
             body.session_id,
             signal="follow_up_due",
             state_delta={"current_step": CareStep.FOLLOW_UP_DUE, "latest_check_in": body.check_in},
             message="SYSTEM EVENT: A patient check-in has arrived. Assess it.",
+            who=_who(user),
         )
     except SignalRejected as exc:
         raise HTTPException(409, str(exc))
+
+
+FOLLOW_UP_NEXT_STEP = {
+    "continue": CareStep.TREATMENT_ACTIVE,
+    "completed": CareStep.COMPLETED,
+    "escalate": CareStep.ESCALATED,
+}
+
+
+class DoctorFollowUp(BaseModel):
+    session_id: str
+    outcome: Literal["continue", "completed", "escalate"]
+    reply: str = Field(min_length=1, max_length=4000)
+    doctor_name: str = "Doctor"      # ignored for a logged-in doctor
+
+    @field_validator("reply")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Write a reply for the patient.")
+        return value
+
+
+@app.post("/webhooks/doctor_follow_up")
+async def doctor_follow_up(body: DoctorFollowUp, user: Account = Depends(require_role(DOCTOR, webhook=True))):
+    """The doctor reviews a check-in and replies. The patient gets exactly the doctor's text.
+
+    No AI runs here: the doctor did this step, so the state is written directly.
+    """
+    session = await _require_case(body.session_id)
+    st = session.state
+    if st.get("current_step") != CareStep.AWAITING_DOCTOR_FOLLOW_UP:
+        raise HTTPException(409, f"Case is in {st.get('current_step')}; it is not waiting for a "
+                                 "doctor's reply to a check-in.")
+    pending = st.get("pending_follow_up") or {}
+    doctor = _doctor_name(user, body.doctor_name)
+    now = _now()
+    step = FOLLOW_UP_NEXT_STEP[body.outcome]
+
+    delta: dict = {
+        "current_step": step,
+        "pending_signals": ["follow_up_due"] if step == CareStep.TREATMENT_ACTIVE else [],
+        "pending_follow_up": {},
+        # exactly what the doctor wrote, no rewriting
+        "patient_inbox": list(st.get("patient_inbox", [])) + [
+            {"ts": now, "kind": "doctor_reply", "text": body.reply, "from": doctor}],
+        "follow_ups": list(st.get("follow_ups", [])) + [{
+            "ts": now,
+            "check_in": pending.get("check_in", st.get("latest_check_in", "")),
+            "suggested_outcome": pending.get("suggested_outcome", ""),
+            "summary": pending.get("summary", ""),
+            "outcome": body.outcome,
+            "reply": body.reply,
+            "doctor": doctor,
+        }],
+    }
+    if body.outcome == "escalate" and not pending.get("urgent"):
+        # the AI already raised an alert when it suggested escalating; otherwise add one now
+        delta["doctor_alerts"] = list(st.get("doctor_alerts", [])) + [
+            {"ts": now, "summary": f"Escalated by {doctor} after a check-in: {pending.get('check_in', '')}"}]
+    label = {"continue": "continue treatment", "completed": "course completed",
+             "escalate": "escalated"}[body.outcome]
+    delta.update(audit_entry_delta(st, "doctor", f"{doctor} replied to the check-in ({label})"))
+    try:
+        result = await cases.apply_signal(body.session_id, "doctor_follow_up", delta, who=_who(user))
+    except SignalRejected as exc:
+        raise HTTPException(409, str(exc))
+    return {**result, "new_step": step}

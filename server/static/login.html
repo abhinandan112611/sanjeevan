@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · Care Pathway</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/care.css">
+</head>
+<body>
+<header class="topbar"><a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a></header>
+<main class="authwrap">
+  <h1>Log in</h1>
+  <p class="lede">Doctors, clinic and lab staff, and patients all log in here. You'll go straight to your own screen.</p>
+  <form class="authcard" id="form" novalidate>
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required aria-describedby="e-email">
+    <p class="ferr" id="e-email" role="alert"></p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="e-password">
+    <p class="ferr" id="e-password" role="alert"></p>
+    <button class="btn" id="btn-login" type="submit">Log in</button>
+    <div class="note" id="err" role="alert"></div>
+  </form>
+  <p class="authalt">New patient? <a href="/register">Register</a></p>
+  <p class="authalt" style="font-size:12.5px">Research prototype. Never enter real patient data.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const EMAIL_RE = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+function check() {
+  const email = $("email").value.trim().toLowerCase(), password = $("password").value, errors = {};
+  if (!email) errors.email = "Enter your email address.";
+  else if (email.length > 254) errors.email = "Email must be 254 characters or fewer.";
+  else if (!EMAIL_RE.test(email)) errors.email = "Enter a valid email address, like name@example.com.";
+  if (!password) errors.password = "Enter your password.";
+  else if (password.length > 128) errors.password = "Password must be 128 characters or fewer.";
+  return [errors, email, password];
+}
+function show(errors) {
+  for (const f of ["email", "password"]) {
+    $("e-" + f).textContent = errors[f] || "";
+    $(f).setAttribute("aria-invalid", errors[f] ? "true" : "false");
+  }
+}
+for (const f of ["email", "password"]) $(f).addEventListener("blur", () => { if ($(f).value) show(check()[0]); });
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("err").textContent = "";
+  const [errors, email, password] = check();
+  show(errors);
+  if (Object.keys(errors).length) { $(Object.keys(errors)[0]).focus(); return; }
+  $("btn-login").disabled = true; $("btn-login").textContent = "Logging in…";
+  try {
+    const res = await fetch("/api/auth/login", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) { location.href = body.redirect || "/"; return; }
+    if (body.errors) show(body.errors);
+    $("err").textContent = body.detail || "Could not log in. Please try again.";
+    $("password").value = ""; $("password").focus();
+  } catch { $("err").textContent = "Could not reach the server. Please try again."; }
+  finally { $("btn-login").disabled = false; $("btn-login").textContent = "Log in"; }
+};
+$("email").focus();
+</script>
+</body>
+</html>

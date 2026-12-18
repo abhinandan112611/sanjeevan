@@ -15,15 +15,23 @@
   .ai-box p { margin: 0 0 6px; }
   .alertbox { background: var(--red-soft); border-left: 4px solid var(--red); padding: 12px 16px; font: 15px/1.5 var(--sans); margin-top: 18px; }
   .docname { max-width: 260px; }
+  .checkin-q { font: italic 17px/1.5 var(--serif); background: #fff; border-left: 4px solid var(--rule); padding: 10px 14px; margin: 8px 0 0; }
+  .outcomes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .outcomes label { flex: 1 1 170px; display: flex; gap: 8px; align-items: flex-start; font: 14px/1.35 var(--sans); background: #fff;
+    border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; cursor: pointer; margin: 0; }
+  .outcomes label:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .outcomes input { margin-top: 2px; }
+  .outcomes small { display: block; color: var(--ink-2); font-size: 12.5px; }
 </style>
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 <div class="page">
-  <div class="page-hd"><div><h1>Doctor's queue</h1><p>Cases the coordinator has prepared for you. Nothing reaches the patient until you sign.</p></div></div>
+  <div class="page-hd"><div><h1>Doctor's queue</h1><p>Cases the coordinator has prepared for you. Nothing reaches the patient until you sign, and every check-in reply is yours.</p></div></div>
   <div class="split">
     <aside class="queue">
       <h2>Waiting for your review <span class="count" id="n-review"></span></h2><ul id="q-review"></ul>
+      <h2>Check-ins to review <span class="count" id="n-follow"></span></h2><ul id="q-follow"></ul>
       <h2>Escalations <span class="count" id="n-alerts"></span></h2><ul id="q-alerts"></ul>
       <h2>Recently decided</h2><ul id="q-recent"></ul>
     </aside>
@@ -48,12 +56,34 @@
           <label for="d-notes">Plan for the patient</label>
           <textarea id="d-notes" style="min-height:110px"></textarea>
           <label for="d-name">Signed by</label>
-          <input id="d-name" class="docname" value="Dr. Demo" autocomplete="off">
+          <input id="d-name" class="docname" readonly aria-readonly="true" title="Your login name is used for your signature">
           <div class="btns">
             <button class="btn sign" id="btn-approve">Approve and release to patient</button>
             <button class="btn ghost" id="btn-more">Request further tests</button>
           </div>
           <div class="note" id="d-err" role="alert"></div>
+        </section>
+        <section class="decision" id="followup" hidden>
+          <h2>Reply to the check-in</h2>
+          <p style="font:14px/1.5 var(--sans);color:var(--ink-2);margin:0">The AI has only drafted a reply. The patient receives exactly what you write here, signed by you, on their page and by email.</p>
+          <label>The patient wrote</label>
+          <div class="checkin-q" id="f-checkin"></div>
+          <label>Coordinator's assessment <span class="by" style="font-weight:400;color:var(--ink-2)">AI suggestion, not sent to the patient</span></label>
+          <div class="ai-box" id="f-ai"></div>
+          <label for="f-reply">Your reply to the patient <span style="font-weight:400;color:var(--ink-2)">(AI draft, edit freely)</span></label>
+          <textarea id="f-reply" style="min-height:110px"></textarea>
+          <label>Outcome</label>
+          <div class="outcomes" role="radiogroup">
+            <label><input type="radio" name="f-outcome" value="continue"><span><b>Continue treatment</b><small>Back on treatment; the patient can check in again.</small></span></label>
+            <label><input type="radio" name="f-outcome" value="completed"><span><b>Mark course completed</b><small>Closes the pathway.</small></span></label>
+            <label><input type="radio" name="f-outcome" value="escalate"><span><b>Escalate</b><small>Hand the case to you for direct contact.</small></span></label>
+          </div>
+          <label for="f-name">Signed by</label>
+          <input id="f-name" class="docname" readonly aria-readonly="true" title="Your login name is used for your signature">
+          <div class="btns" style="margin-top:14px">
+            <button class="btn sign" id="btn-send">Send reply to patient</button>
+          </div>
+          <div class="note" id="f-err" role="alert"></div>
         </section>
         <div id="flow"></div>
         <div class="okay" id="d-ok" role="status"></div>
@@ -64,10 +94,11 @@
 
 <script src="/assets/care.js"></script>
 <script>
-topbar("doctor", "You are the doctor: you see the AI's findings and decide. Only your sign-off releases anything to the patient.");
+topbar("doctor", "You are the doctor: you see the AI's findings and decide. Only your sign-off releases anything to the patient.")
+  .then(u => { if (u) $("d-name").value = $("f-name").value = u.name; });
 let current = location.hash.slice(1) || null, busy = false, shownFor = "", caseData = null;
-try { $("d-name").value = localStorage.getItem("doctorName") || "Dr. Demo"; } catch {}
-$("d-name").onchange = () => { try { localStorage.setItem("doctorName", $("d-name").value); } catch {} };
+let replyFor = "";   // which pending check-in the reply box was filled for
+const SUGGEST_TO_CHOICE = { on_track: "continue", completed: "completed", escalate: "escalate" };
 
 async function renderQueue() {
   const q = await api("/api/doctor/queue");
@@ -75,11 +106,13 @@ async function renderQueue() {
     $(id).innerHTML = rows.map(r => `<li>${ticketHTML(r, { current: r.session_id === current, wait: wait(r) })}</li>`).join("") || `<li class="none">None.</li>`;
   };
   list(q.review, "q-review", r => `waiting ${ago(r.since)}`);
+  list(q.follow_ups, "q-follow", r => `${r.urgent ? "⚠ possible warning sign · " : ""}AI suggests ${(OUTCOME[r.suggested_outcome] || [, r.suggested_outcome])[1]} · ${ago(r.since)}`);
   list(q.alerts, "q-alerts", r => `escalated ${ago(r.since)} ago`);
   list(q.recent, "q-recent", r => STEP_TEXT[r.current_step]);
-  $("n-review").textContent = q.review.length; $("n-alerts").textContent = q.alerts.length;
+  $("n-review").textContent = q.review.length; $("n-follow").textContent = q.follow_ups.length; $("n-alerts").textContent = q.alerts.length;
   document.querySelectorAll(".queue .ticket").forEach(b => b.onclick = () => { location.hash = b.dataset.id; });
-  if (!current && q.review.length) { current = q.review[0].session_id; history.replaceState(null, "", "#" + current); }
+  const first = q.follow_ups.find(r => r.urgent) || q.review[0] || q.follow_ups[0];
+  if (!current && first) { current = first.session_id; history.replaceState(null, "", "#" + current); }
 }
 async function renderCase() {
   $("nothing").hidden = !!current; $("case").hidden = !current;
@@ -98,11 +131,26 @@ async function renderCase() {
   $("imaging-block").hidden = !needsImaging(st);
   $("c-img").innerHTML = imagingHTML(st, current, true);
   $("c-plan").innerHTML = planHTML(st);
-  $("followup-block").hidden = !(st.follow_ups || []).length;
+  $("followup-block").hidden = !(st.follow_ups || []).length && !st.pending_follow_up?.ts;
   $("c-followup").innerHTML = followUpHTML(st);
   const alert = (st.doctor_alerts || []).slice(-1)[0];
   $("c-alert").innerHTML = step === "ESCALATED" && alert
-    ? `<div class="alertbox"><strong>Escalated to you.</strong> ${esc(alert.summary)}<br>Please contact the patient${st.patient?.phone ? ` on ${esc(st.patient.phone)}` : ""}. The coordinator takes no further action.</div>` : "";
+    ? `<div class="alertbox"><strong>Escalated to you.</strong> ${esc(alert.summary)}<br>Please contact the patient${st.patient?.phone ? ` on ${esc(st.patient.phone)}` : ""}. The coordinator takes no further action.</div>`
+    : step === "AWAITING_DOCTOR_FOLLOW_UP" && st.pending_follow_up?.urgent
+    ? `<div class="alertbox"><strong>Possible warning sign.</strong> ${esc(st.pending_follow_up.summary)}<br>The patient has already been sent the fixed safety message (go to hospital or call 108). Please reply and decide the next step.</div>` : "";
+  const pending = st.pending_follow_up || {}, replying = step === "AWAITING_DOCTOR_FOLLOW_UP";
+  $("followup").hidden = !replying;
+  if (replying && replyFor !== current + pending.ts) {   // prefill once per check-in, keep the doctor's edits
+    replyFor = current + pending.ts; $("f-err").textContent = "";
+    $("f-reply").value = pending.draft_reply || "";
+    const choice = SUGGEST_TO_CHOICE[pending.suggested_outcome] || "continue";
+    document.querySelectorAll('input[name="f-outcome"]').forEach(r => { r.checked = r.value === choice; });
+  }
+  if (replying) {
+    $("f-checkin").textContent = pending.check_in || st.latest_check_in || "";
+    const [c, t] = OUTCOME[pending.suggested_outcome] || ["grey", pending.suggested_outcome || "none"];
+    $("f-ai").innerHTML = `<p><span class="flag ${c}">AI suggests: ${esc(t)}</span></p><p>${esc(pending.summary || "")}</p>`;
+  }
   const deciding = step === "AWAITING_DOCTOR_REVIEW";
   $("decision").hidden = !deciding && !busy;
   if (deciding && shownFor !== current) {          // prefill once per case, keep what the doctor types
@@ -116,7 +164,7 @@ async function decide(decision) {
   const flow = agentFlow($("flow"), current, decision === "approve" ? "Acting on your approval" : "Sending the case back to the lab", caseData);
   await flow.ready;
   try {
-    const r = await postJSON("/webhooks/doctor_decision", { session_id: current, decision, notes: $("d-notes").value, doctor_name: $("d-name").value || "Doctor" });
+    const r = await postJSON("/webhooks/doctor_decision", { session_id: current, decision, notes: $("d-notes").value });
     await flow.finish(r.error);
     if (r.error) $("d-err").textContent = friendly(r.error) + " Your decision is saved; the clinic desk can press Continue.";
     else sayDone($("d-ok"), decision === "approve"
@@ -125,6 +173,22 @@ async function decide(decision) {
   } catch (e) { await flow.finish(e.message); $("d-err").textContent = e.message; }
   finally { busy = false; document.querySelectorAll("#decision .btn").forEach(b => b.disabled = false); await refresh(); }
 }
+async function sendReply() {
+  if (busy) return;
+  const outcome = document.querySelector('input[name="f-outcome"]:checked')?.value;
+  const reply = $("f-reply").value;
+  if (!reply.trim()) { $("f-err").textContent = "Write a reply for the patient first."; return; }
+  if (!outcome) { $("f-err").textContent = "Choose an outcome."; return; }
+  busy = true; $("f-err").textContent = ""; clearDone($("d-ok")); $("btn-send").disabled = true;
+  try {
+    const r = await postJSON("/webhooks/doctor_follow_up", { session_id: current, outcome, reply });
+    const emailed = (r.emails || []).some(e => e.ok) ? " and emailed" : "";
+    sayDone($("d-ok"), { continue: `Reply sent${emailed}. The patient is back on treatment and can check in again.`,
+      completed: `Reply sent${emailed}. The course is marked completed.`, escalate: `Reply sent${emailed}. The case is escalated to you.` }[outcome]);
+  } catch (e) { $("f-err").textContent = e.message; }
+  finally { busy = false; $("btn-send").disabled = false; await refresh(); }
+}
+$("btn-send").onclick = sendReply;
 $("btn-approve").onclick = () => decide("approve");
 $("btn-more").onclick = () => decide("more_tests");
 window.addEventListener("hashchange", () => { current = location.hash.slice(1) || null; clearDone($("d-ok")); $("flow").innerHTML = ""; refresh(); window.scrollTo(0, 0); });
@@ -132,7 +196,7 @@ window.addEventListener("hashchange", () => { current = location.hash.slice(1) |
 async function refresh() { try { await renderQueue(); await renderCase(); } catch (e) { console.error(e); } }
 (async () => {
   await loadPathways(); await refresh();
-  setInterval(() => { if (!busy && !document.activeElement?.closest("#decision")) refresh(); }, 6000);
+  setInterval(() => { if (!busy && !document.activeElement?.closest("#decision, #followup")) refresh(); }, 6000);
 })();
 </script>
 </body>
