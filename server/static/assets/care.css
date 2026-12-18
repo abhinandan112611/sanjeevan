@@ -208,7 +208,7 @@
 
 /* two-column screens (doctor, lab) */
 .split { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 22px; align-items: start; }
-@media (max-width: 1000px) { .split { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr); } }
 .queue h2 { font: 600 13.5px var(--sans); color: var(--ink-2); margin: 4px 0 8px; display: flex; gap: 8px; }
 .queue h2 .count { margin-left: auto; }
 .queue h2 + .none, .queue .none { font: 13px var(--sans); color: var(--ink-3); margin: 0 0 18px; }
@@ -256,7 +256,9 @@
 }
 
 /* ================================================================ patient page */
-body.patient { background: #EEF2F0; color: #1C262B; font-family: var(--sans); }
+body.patient { background: #EEF2F0; color: #1C262B; font-family: var(--sans); min-height: 100vh; }
+html:has(body.patient) { background: #EEF2F0; }
+@media (prefers-color-scheme: dark) { html:has(body.patient) { background: #121A18; } }
 .pt { max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
 .pt-top { display: flex; align-items: center; gap: 10px; font: 700 17px var(--serif); margin-bottom: 18px; }
 .pt-top .logo { width: 34px; height: 34px; border-radius: 9px; background: #1F2A30; color: #fff; display: grid; place-items: center; }
@@ -414,10 +416,114 @@ body.patient { background: linear-gradient(180deg, #DDEBE4 0, #EEF2F0 260px); }
 .ticket .a { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* ---------------- logged-in user, login and registration ---------------- */
-.userbox { margin-left: auto; display: flex; align-items: center; gap: 10px; font: 14px var(--sans); }
-.userbox .uname { font-weight: 600; }
-.userbox .urole { font: 700 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2);
-  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 9px; }
+/* The top bar sits on the page background (--desk on staff screens, the light green on patient
+   pages), not on paper, so its text uses its own colours that work in light and dark mode. */
+.userbox { --tb-ink: #1F2A30; --tb-ink-2: #3F4C52; --tb-rule: #7D8A86; --tb-btn-bg: rgba(255, 255, 255, .55);
+  --tb-focus: #2747A8;
+  margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap;
+  font: 14px var(--sans); color: var(--tb-ink); min-width: 0; }
+@media (prefers-color-scheme: dark) {
+  .userbox { --tb-ink: #EEF0EC; --tb-ink-2: #C3CDC9; --tb-rule: #7F8C88; --tb-btn-bg: rgba(255, 255, 255, .06);
+    --tb-focus: #8FA8F0; }
+}
+.userbox .who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.userbox .uname { font-weight: 600; color: var(--tb-ink); overflow-wrap: anywhere; }
+.userbox .urole { font: 700 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--tb-ink-2);
+  border: 1px solid var(--tb-rule); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+
+/* Log out: the same outlined button on every logged-in page.
+   Text/border #1F2A30 on the light top bar (#C9D3CF staff, #DDEBE4 patient): 9.4:1 and 11:1.
+   Dark mode #EEF0EC on #18211F / #17241F: 14:1. */
+.logout-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  padding: 6px 14px; border-radius: 6px; border: 1px solid var(--tb-ink); background: var(--tb-btn-bg);
+  color: var(--tb-ink); font: 500 14px/1.2 var(--sans); white-space: nowrap; margin: 0; }
+.logout-btn:hover { background: var(--tb-ink); color: var(--desk); }
+body.patient .logout-btn:hover { color: #EEF2F0; }
+@media (prefers-color-scheme: dark) { body.patient .logout-btn:hover { color: #121A18; } }
+.logout-btn:focus-visible { outline: 3px solid var(--tb-focus); outline-offset: 2px; }
+
+/* links and badges in the top bar */
+.tb-link { display: inline-flex; align-items: center; gap: 6px; color: var(--tb-ink); font: 600 14px var(--sans);
+  text-decoration: none; padding: 4px 6px; border-radius: 6px; }
+button.tb-link { border: 0; background: none; cursor: pointer; }
+.tb-link:hover { text-decoration: underline; }
+.tb-link:focus-visible { outline: 3px solid var(--tb-focus); outline-offset: 2px; }
+.badge { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #B4302A; color: #fff;
+  font: 700 12.5px/1.5 var(--sans); text-align: center; }
+.badge.zero { background: transparent; color: inherit; border: 1px solid currentColor; opacity: .75; }
+
+/* ---------------- message thread (patient case page and doctor screen) ---------------- */
+.thread { display: flex; flex-direction: column; gap: 10px; max-height: 440px; overflow-y: auto; padding: 4px 2px 6px; }
+.thread-empty { color: #6C7674; font: 14px var(--sans); margin: 4px 0; }
+.tmsg { max-width: 86%; align-self: flex-start; background: #EEF1F0; color: #1C262B; border-radius: 14px 14px 14px 4px;
+  padding: 9px 12px; font: 15px/1.5 var(--sans); }
+.tmsg.doctor { background: #E2F2E9; }
+.tmsg.care_team { background: #F1F1EA; border: 1px dashed #C9CDBF; }
+.tmsg.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: #E8EDFA; }
+.tmeta { display: block; font: 12.5px var(--sans); color: #56636A; margin-bottom: 2px; }
+.tmeta b { font-weight: 600; color: #36434A; }
+.tbody { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* staff sheets stay light in dark mode: outline each message so it stands off the paper */
+body:not(.patient) .tmsg { border: 1px solid #C9D1CE; }
+body:not(.patient) .tmsg.care_team { border-style: dashed; }
+.thread-note { font: 13.5px/1.45 var(--sans); background: #FBF0DF; color: #5B3A07; border-left: 4px solid #9A5A07;
+  padding: 8px 12px; margin: 12px 0 8px; border-radius: 4px; }
+.thread-compose textarea { width: 100%; min-height: 84px; }
+.thread-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+.thread-foot .count { font: 12.5px var(--sans); color: #56636A; }
+.thread-foot .count.over { color: #B4302A; font-weight: 700; }
+.thread-foot .btn { width: auto !important; margin-top: 0 !important; padding: 9px 20px !important; }
+.thread-closed { font: 14px var(--sans); background: #EEF1F0; color: #36434A; border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+@media (prefers-color-scheme: dark) {
+  body.patient .tmsg { background: #26322F; color: #E7ECEA; }
+  body.patient .tmsg.doctor { background: #1E3A2C; }
+  body.patient .tmsg.care_team { background: #222B29; border-color: #3A4743; }
+  body.patient .tmsg.mine { background: #24305A; }
+  body.patient .tmeta, body.patient .thread-foot .count, body.patient .thread-empty { color: #A5B0AC; }
+  body.patient .tmeta b { color: #DDE5E1; }
+  body.patient .thread-closed { background: #26322F; color: #DDE5E1; }
+}
+
+/* ---------------- clinic: registration requests and patients ---------------- */
+.subnav { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+.subnav a { font: 600 14px var(--sans); color: var(--ink); text-decoration: none; padding: 7px 14px; border-radius: 999px;
+  background: var(--paper); box-shadow: var(--lift); display: inline-flex; align-items: center; gap: 8px; }
+.subnav a[aria-current="page"] { background: #2747A8; color: #FFFFFF; }
+.subnav a[aria-current="page"] .badge.zero { color: #FFFFFF; }
+.subnav a:focus-visible { outline: 3px solid #2747A8; outline-offset: 2px; }
+@media (prefers-color-scheme: dark) { .subnav a:focus-visible { outline-color: #8FA8F0; } }
+.people { display: grid; gap: 10px; }
+.person { background: var(--paper); box-shadow: var(--lift); border-radius: 10px; padding: 14px 16px; font-family: var(--sans);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; }
+.person h3 { font: 600 16px var(--sans); margin: 0; overflow-wrap: anywhere; }
+.person dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 14px; margin: 6px 0 0; font-size: 14px; }
+.person dt { font-size: 12px; color: var(--ink-2); }
+.person dd { margin: 0; overflow-wrap: anywhere; }
+.person dl > .wide { grid-column: span 2; }
+@media (max-width: 700px) { .person dl > .wide { grid-column: auto; } }
+.person .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.person .acts .btn { margin-top: 0; padding: 7px 14px; font-size: 14px; }
+.person .reject { grid-column: 1 / -1; }
+.person .reject textarea { min-height: 60px; }
+.person .open { font-size: 13px; color: var(--amber); margin-top: 4px; }
+@media (max-width: 700px) { .person { grid-template-columns: 1fr; } .person .acts { justify-content: flex-start; } }
+.searchrow { display: flex; gap: 8px; margin-bottom: 12px; max-width: 560px; }
+.searchrow input { flex: 1; }
+.linked-banner { font: 14px/1.5 var(--sans); background: var(--green-soft); border-left: 4px solid var(--green); padding: 10px 14px; margin: 10px 0 4px; }
+.dup-warn { font: 14px/1.5 var(--sans); background: var(--amber-soft); border-left: 4px solid var(--amber); padding: 10px 14px; margin-top: 14px; }
+.dup-warn .btn { margin-top: 8px; }
+
+/* ---------------- waiting for approval ---------------- */
+.waitcard { text-align: center; padding: 28px 22px; }
+.waitcard .icon { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 12px;
+  background: #FBF0DF; color: #9A5A07; font-size: 26px; }
+.waitcard.rejected .icon { background: #FBE7E4; color: #B4302A; }
+.waitcard h1 { font: 700 24px/1.25 var(--serif); margin: 0 0 8px; }
+.waitcard p { font: 15.5px/1.55 var(--sans); margin: 0 0 8px; }
+.waitcard p.subtle { font-size: 14px; color: #56636A; }
+@media (prefers-color-scheme: dark) { .waitcard p.subtle { color: #A5B0AC; } }
+.waitcard .reason { background: #FBE7E4; color: #5E1A16; border-radius: 8px; padding: 10px 12px; text-align: left; margin: 12px 0; }
+@media (prefers-color-scheme: dark) { .waitcard .reason { background: #47211E; color: #FDE3DF; } }
 .btn.small { padding: 5px 12px; font-size: 13px; }
 .authwrap { max-width: 460px; margin: 0 auto; padding: 48px 20px 60px; }
 .authwrap.wide { max-width: 620px; }
@@ -434,5 +540,13 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--re
 .pair2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 @media (max-width: 560px) { .pair2 { grid-template-columns: 1fr; } }
 .pt-user { display: flex; align-items: center; gap: 10px; margin-left: auto; font: 14px var(--sans); }
+.pt-top { flex-wrap: wrap; row-gap: 10px; }
 .casecard { display: block; text-decoration: none; color: inherit; }
 .casecard:hover h2 { text-decoration: underline; }
+
+/* small grey lines on patient cards, readable in both modes */
+.pt .cardmeta { font: 13.5px var(--sans); color: #56636A; margin: 6px 0 0; }
+@media (prefers-color-scheme: dark) {
+  .pt .cardmeta { color: #A5B0AC; }
+  .page-hd .btn:not(.ghost) { border-color: #8A9793; }      /* dark button on the dark desk needs an edge */
+}

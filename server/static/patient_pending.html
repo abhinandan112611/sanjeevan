@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting for approval · City Clinic</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/care.css">
+</head>
+<body class="patient">
+<main class="pt">
+  <div class="pt-top"><span class="logo" aria-hidden="true">+</span><div>City Clinic<small>Your care page</small></div><div class="pt-user" id="pt-user"></div></div>
+
+  <section class="pt-card waitcard" id="pending" hidden aria-labelledby="h-wait">
+    <div class="icon" aria-hidden="true">⏳</div>
+    <h1 id="h-wait">Waiting for approval</h1>
+    <p>Your registration has been sent to the clinic. You'll get access once a staff member approves it.</p>
+    <p class="subtle">This page checks again every minute. You can also log out and come back later.</p>
+  </section>
+
+  <section class="pt-card waitcard rejected" id="rejected" hidden aria-labelledby="h-rej">
+    <div class="icon" aria-hidden="true">!</div>
+    <h1 id="h-rej">Registration not approved</h1>
+    <p>The clinic could not approve your registration.</p>
+    <div class="reason"><strong>Reason:</strong> <span id="reason"></span></div>
+    <p><strong>Please contact the clinic desk.</strong></p>
+  </section>
+
+  <p class="sos"><strong>In an emergency, go to the nearest hospital or call 108.</strong><br>This page is part of a research prototype.</p>
+</main>
+<script src="/assets/account.js"></script>
+<script>
+async function check() {
+  const r = await fetch("/api/patient/status", { credentials: "same-origin" });
+  if (r.status === 401 || r.status === 403) { location.replace("/"); return; }
+  const s = await r.json();
+  if (s.status === "approved") { location.replace("/patient"); return; }
+  document.getElementById("pending").hidden = s.status !== "pending";
+  document.getElementById("rejected").hidden = s.status !== "rejected";
+  document.getElementById("reason").textContent = s.rejection_reason || "No reason given.";
+}
+(async () => {
+  const me = await CareAccount.me();
+  if (!me) { location.replace("/"); return; }
+  CareAccount.userBox(document.getElementById("pt-user"), me);
+  await check();
+  setInterval(check, 60000);
+})();
+</script>
+</body>
+</html>

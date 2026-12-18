@@ -39,15 +39,31 @@
       <div class="okay" id="ci-ok" role="status"></div>
     </section>
 
-    <section class="pt-card" aria-labelledby="h-msgs">
+    <section class="pt-card" id="inbox-card" aria-labelledby="h-msgs">
       <h2 id="h-msgs">Messages from your clinic</h2>
       <div id="msgs"></div>
+      <p class="thread-closed" id="login-to-message" hidden>To message your doctor, <a href="/">log in</a> with your registered account.</p>
+    </section>
+
+    <section class="pt-card" id="thread-card" hidden aria-labelledby="h-thread">
+      <h2 id="h-thread">Messages with your care team</h2>
+      <div class="thread" id="thread" aria-live="polite"></div>
+      <div id="compose" class="thread-compose">
+        <p class="thread-note" role="note">Messages are read by your doctor during clinic hours. In an emergency, call 108 or go to the nearest hospital.</p>
+        <label for="t-text" style="color:inherit;font-size:14px">Message your doctor</label>
+        <textarea id="t-text" placeholder="Write your message"></textarea>
+        <div class="thread-foot"><span class="count" id="t-count" aria-live="polite"></span><button class="btn" id="t-send" type="button">Send</button></div>
+        <div class="note" id="t-err" role="alert"></div>
+      </div>
+      <p class="thread-closed" id="t-closed" hidden></p>
     </section>
 
     <p class="sos"><strong>In an emergency, go to the nearest hospital or call 108.</strong><br>This page is part of a research prototype. Your doctor makes every medical decision.</p>
   </div>
 </main>
 
+<script src="/assets/account.js"></script>
+<script src="/assets/thread.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const sid = decodeURIComponent(location.pathname.split("/").pop());
@@ -55,15 +71,35 @@ const token = new URLSearchParams(location.search).get("t") || "";
 const qs = token ? `?t=${encodeURIComponent(token)}` : "";
 let me = null;   // the logged-in patient, if they came through the login page instead of an email link
 async function whoAmI() {
-  const r = await fetch("/api/auth/me", { credentials: "same-origin" }).catch(() => null);
-  me = r && r.ok ? await r.json() : null;
+  me = await CareAccount.me();
   if (me) {
-    $("pt-user").innerHTML = `${me.role === "patient" ? `<a href="/patient" style="color:inherit">My cases</a>` : ""}<span>${esc(me.name)}</span>
-      <span class="urole" style="font:700 11px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--rule);border-radius:999px;padding:2px 8px">${esc(me.role_label)}</span>
-      <button class="btn ghost small" id="btn-logout" type="button">Log out</button>`;
-    $("btn-logout").onclick = async () => { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {}); location.href = "/"; };
+    const extra = [];
+    if (me.role === "patient") { const a = CareAccount.node("a", "tb-link", "← My cases"); a.href = "/patient"; extra.push(a); }
+    CareAccount.userBox($("pt-user"), me, extra);
   }
 }
+/* The doctor <-> patient thread: only for the logged-in patient whose case this is. */
+const threadOn = () => me && me.role === "patient";
+async function loadThread() {
+  if (!threadOn()) return;
+  const r = await fetch(`/api/patient/${encodeURIComponent(sid)}/messages`, { credentials: "same-origin" });
+  if (r.status === 401 || r.status === 403) { location.replace("/"); return; }
+  if (!r.ok) return;
+  const t = await r.json();
+  $("thread-card").hidden = false; $("inbox-card").hidden = true;
+  CareThread.render($("thread"), t.messages, "patient");
+  $("compose").hidden = t.read_only;
+  $("t-closed").hidden = !t.read_only;
+  $("t-closed").textContent = t.read_only_reason || "";
+}
+const updateComposer = CareThread.composer({ input: $("t-text"), button: $("t-send"), counter: $("t-count"), error: $("t-err"), max: 2000,
+  send: async (text) => {
+    const r = await fetch(`/api/patient/${encodeURIComponent(sid)}/messages`, { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: text }) });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(Array.isArray(b.detail) ? b.detail.map(x => x.msg.replace(/^Value error, /, "")).join(" ") : b.detail || "Could not send. Please try again.");
+    await loadThread();
+  } });
 const KIND = { instructions: ["Your tests", "", "🧪"], doctor_approved_plan: ["From your doctor", "ok", "🩺"], follow_up: ["Reply to your check-in", "", "💬"], doctor_reply: ["Your doctor's reply", "ok", "🩺"], escalation_notice: ["Care team", "alert", "⚠️"] };
 const LABELS = { on_track: "Feeling fine", warning: "Feeling worse", finished: "Finished my course" };
 const STEPS = ["Tests", "Doctor review", "Treatment", "Done"];
@@ -105,6 +141,7 @@ async function load() {
     return `<div class="bubble ${c}"><span class="ic" aria-hidden="true">${icon}</span><div><span class="k">${k} · ${esc(when(m.ts))}</span>${esc(m.text)}</div></div>`;
   }).join("") + locked || `<p style="color:#85918F">No messages yet.</p>`;
   $("checkin").hidden = !v.can_check_in;
+  $("login-to-message").hidden = !(token && !me);
   if (v.can_check_in && !examplesShown) {
     examplesShown = true;
     $("examples").innerHTML = `<span style="font-size:12px;color:#85918F;align-self:center">Demo examples:</span>` +
@@ -124,8 +161,9 @@ $("ci-send").onclick = async () => {
   } catch (e) { $("ci-err").textContent = e.message; }
   finally { sending = false; $("ci-send").disabled = false; $("ci-send").textContent = "Send to my care team"; examplesShown = false; await load(); }
 };
-whoAmI().then(load);
+whoAmI().then(load).then(loadThread);
 setInterval(() => { if (!sending && document.activeElement !== $("ci-text")) load(); }, 8000);
+setInterval(() => { if (!document.hidden) loadThread().catch(() => {}); }, 15000);
 </script>
 </body>
 </html>

@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/assets/care.css">
 <style>
   .shell2 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
-  @media (max-width: 1100px) { .shell2 { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .shell2 { grid-template-columns: minmax(0, 1fr); } }
   .triage { margin-top: 10px; font: 14px/1.5 var(--sans); background: var(--blue-soft); border-left: 4px solid var(--blue); padding: 10px 14px; }
   .triage .btn { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
   .pathrow { display: flex; gap: 8px; align-items: flex-end; }
@@ -26,6 +26,26 @@
 <body>
 <header class="topbar" id="topbar"></header>
 <div class="page">
+  <nav class="subnav" aria-label="Clinic desk">
+    <a href="#" data-nav="board">Today's board</a>
+    <a href="#requests" data-nav="requests">Registration requests <span class="badge zero" id="req-badge" aria-label="0 waiting">0</span></a>
+    <a href="#patients" data-nav="patients">Patients</a>
+    <a href="#new" data-nav="admit">+ Walk-in admission</a>
+  </nav>
+
+  <!-- ================= REGISTRATION REQUESTS ================= -->
+  <section id="v-requests" hidden>
+    <div class="page-hd"><div><h1>Registration requests</h1><p>Patients who registered online. They can't see anything until you approve them. Check their details at the desk if you can.</p></div></div>
+    <div class="people" id="requests"></div>
+  </section>
+
+  <!-- ================= PATIENTS ================= -->
+  <section id="v-patients" hidden>
+    <div class="page-hd"><div><h1>Patients</h1><p>Approved registered patients. Admit one to open a case linked to their account.</p></div></div>
+    <div class="searchrow"><label for="p-search" class="sr-only" style="position:absolute;left:-9999px">Search patients</label>
+      <input id="p-search" type="search" placeholder="Search by name, email or phone" autocomplete="off"></div>
+    <div class="people" id="patients"></div>
+  </section>
 
   <!-- ================= BOARD ================= -->
   <section id="v-board" hidden>
@@ -42,7 +62,8 @@
     <a class="backlink" href="#">← Back to the board</a>
     <div class="shell2">
       <article class="sheet" style="min-height:0">
-        <div class="hd" style="min-height:0;padding-right:0"><h1>New admission</h1><div class="r">The coordinator registers the patient and orders the pathway's tests.</div></div>
+        <div class="hd" style="min-height:0;padding-right:0"><h1 id="admit-title">New admission</h1><div class="r">The coordinator registers the patient and orders the pathway's tests.</div></div>
+        <div class="linked-banner" id="admit-linked" hidden></div>
         <div class="admit">
           <label for="f-name">Patient name</label><input class="lineinput" id="f-name" value="Ramesh Kumar" autocomplete="off">
           <div class="pair">
@@ -62,6 +83,7 @@
           </div>
           <div id="triage" class="triage" hidden></div>
           <p class="muted"><a href="#" id="fill-example" style="color:inherit">Fill an example complaint for this pathway</a></p>
+          <div class="dup-warn" id="dup-warn" hidden role="alert"></div>
           <button class="btn" id="btn-create">Admit and order tests</button>
           <div class="note" id="create-err" role="alert"></div>
           <div id="admit-flow"></div>
@@ -130,6 +152,7 @@
   </section>
 </div>
 
+<script src="/assets/account.js"></script>
 <script src="/assets/care.js"></script>
 <script>
 topbar("clinic", "You are at the clinic desk: you admit patients and can see every case.");
@@ -138,10 +161,13 @@ let view = "board", current = null, data = null, busy = false, tab = "file", las
 /* ---------------- routing: #  |  #new  |  #case-xxxx ---------------- */
 function route() {
   const h = location.hash.slice(1);
-  view = h === "new" ? "admit" : h.startsWith("case-") ? "case" : "board";
+  view = h === "new" || h.startsWith("admit-") ? "admit" : h.startsWith("case-") ? "case"
+    : h === "requests" ? "requests" : h === "patients" ? "patients" : "board";
   if (view === "case" && current !== h) { current = h; tab = "file"; lastStep = ""; link = null; holdFlow = 0; $("run-err").textContent = ""; }
-  if (view === "admit" && !busy) $("admit-flow").innerHTML = "";
-  for (const v of ["board", "admit", "case"]) $("v-" + v).hidden = view !== v;
+  if (view === "admit" && !busy) { $("admit-flow").innerHTML = ""; prepareAdmit(h.startsWith("admit-") ? +h.slice(6) : null); }
+  for (const v of ["board", "admit", "case", "requests", "patients"]) $("v-" + v).hidden = view !== v;
+  document.querySelectorAll(".subnav a").forEach(a => a.toggleAttribute("aria-current", h.startsWith("admit-") ? a.dataset.nav === "patients" : a.dataset.nav === view));
+  document.querySelectorAll(".subnav a[aria-current]").forEach(a => a.setAttribute("aria-current", "page"));
   window.scrollTo(0, 0);
   refresh();
 }
@@ -278,12 +304,18 @@ $("btn-create").onclick = async () => {
   const sid = "case-" + Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, "0")).join("");
   const body = { name: $("f-name").value, age: +$("f-age").value, sex: $("f-sex").value, phone: $("f-phone").value,
     email: $("f-email").value, symptoms: $("f-symptoms").value, pathway: $("f-pathway").value, session_id: sid };
+  if (admitPatient) { body.patient_user_id = admitPatient.id; body.confirm_duplicate = dupConfirmed; }
   let flow = null;
   try {
     if (!body.name.trim() || !body.symptoms.trim()) throw new Error("Enter the patient's name and complaint.");
+    if (admitPatient && admitPatient.open_cases.length && !dupConfirmed) { showDuplicate(admitPatient.open_cases); throw new Error("Confirm the open-case warning above first."); }
     flow = agentFlow($("admit-flow"), sid, "Agents at work: admitting " + body.name);
     await flow.ready;
-    const r = await postJSON("/api/cases", body);
+    const res = await fetch("/api/cases", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await res.json().catch(() => ({}));
+    if (res.status === 409 && r.duplicate) { await flow.finish("not admitted"); $("admit-flow").innerHTML = ""; flow = null; admitPatient.open_cases = r.open_cases; showDuplicate(r.open_cases); throw new Error(r.detail); }
+    if (res.status === 401 || res.status === 403) { await flow.finish("not allowed"); location.href = "/"; return; }
+    if (!res.ok) throw new Error(Array.isArray(r.detail) ? r.detail.map(x => x.msg.replace(/^Value error, /, "")).join(" ") : r.detail || res.statusText);
     await flow.finish(r.error);
     if (r.linked) $("admit-flow").insertAdjacentHTML("beforeend", `<div class="okay">Linked to registered patient: this email belongs to a patient account, so they will see this case when they log in. Please confirm the patient's identity in person.</div>`);
     await new Promise(res => setTimeout(res, r.linked ? 3500 : 1800));     // a moment to see what the agents did
@@ -293,9 +325,126 @@ $("btn-create").onclick = async () => {
   finally { busy = false; $("btn-create").disabled = false; $("btn-create").textContent = "Admit and order tests"; }
 };
 
+/* ---------------- admitting a registered patient ---------------- */
+let admitPatient = null, dupConfirmed = false, walkInDefaults = null;
+const ADMIT_FIELDS = ["f-name", "f-age", "f-sex", "f-phone", "f-email", "f-symptoms"];
+async function prepareAdmit(userId) {
+  if (!walkInDefaults) walkInDefaults = Object.fromEntries(ADMIT_FIELDS.map(id => [id, $(id).value]));
+  admitPatient = null; dupConfirmed = false;
+  $("dup-warn").hidden = true; $("create-err").textContent = ""; $("f-email").readOnly = false;
+  $("admit-linked").hidden = true; $("admit-title").textContent = "New admission";
+  if (!userId) { for (const [id, v] of Object.entries(walkInDefaults)) $(id).value = v; return; }
+  try {
+    const p = await api(`/api/clinic/patients/${userId}`);
+    if (p.status !== "approved") throw new Error("This registration is not approved yet.");
+    admitPatient = p;
+    $("admit-title").textContent = "Admit " + p.full_name;
+    $("f-name").value = p.full_name; $("f-age").value = p.age ?? ""; $("f-sex").value = p.sex || "Other";
+    $("f-phone").value = p.phone; $("f-email").value = p.email; $("f-email").readOnly = true;
+    $("f-symptoms").value = ""; symptomsTouched = false;
+    const b = $("admit-linked"); b.hidden = false; b.replaceChildren();
+    b.append(Object.assign(document.createElement("strong"), { textContent: "Registered patient. " }),
+      document.createTextNode(`This case will be linked to ${p.full_name}'s account (${p.email}), so it appears on their care page. Details are filled in from their registration; add the complaint and pathway.`));
+    if (p.open_cases.length) showDuplicate(p.open_cases);
+    $("f-symptoms").focus();
+  } catch (e) { $("create-err").textContent = e.message; }
+}
+function showDuplicate(open) {
+  const w = $("dup-warn"); w.hidden = false; w.replaceChildren();
+  w.append(Object.assign(document.createElement("strong"), { textContent: `This patient already has ${open.length} open case${open.length === 1 ? "" : "s"}.` }));
+  const ul = document.createElement("ul"); ul.style.margin = "6px 0";
+  for (const c of open) {
+    const li = document.createElement("li"), a = document.createElement("a");
+    a.href = "#" + c.session_id; a.textContent = `${c.pathway_short || "Case"} · ${STEP_TEXT[c.current_step] || c.current_step}`;
+    li.append(a, document.createTextNode(` (opened ${dayTime(c.opened)})`)); ul.append(li);
+  }
+  const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn ghost";
+  btn.textContent = dupConfirmed ? "Confirmed: a new case will be opened" : "Yes, open another case";
+  btn.disabled = dupConfirmed;
+  btn.onclick = () => { dupConfirmed = true; showDuplicate(open); $("create-err").textContent = ""; };
+  w.append(ul, document.createTextNode("Check this isn't the same illness before opening another one. "), btn);
+}
+
+/* ---------------- registration requests ---------------- */
+function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function dateOnly(iso) { const d = iso ? new Date(iso + "T00:00:00") : null; return d && !isNaN(d) ? d.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "—"; }
+function personCard(p, fields) {
+  const card = el("article", "person"), info = el("div"), dl = el("dl");
+  info.append(el("h3", null, p.full_name));
+  for (const [k, v] of fields) { const d = el("div", k === "Email" ? "wide" : null); d.append(el("dt", null, k), el("dd", null, v ?? "—")); dl.append(d); }
+  info.append(dl); card.append(info);
+  const acts = el("div", "acts"); card.append(acts);
+  return [card, acts];
+}
+async function updateRequestBadge() {
+  const r = await api("/api/clinic/registrations");
+  const b = $("req-badge"); b.textContent = r.count; b.className = "badge" + (r.count ? "" : " zero");
+  b.setAttribute("aria-label", `${r.count} waiting`);
+  return r;
+}
+async function renderRequests() {
+  const r = await updateRequestBadge(), box = $("requests");
+  if (document.activeElement?.closest("#requests .reject")) return;    // don't wipe a reason being typed
+  box.replaceChildren();
+  if (!r.requests.length) { box.append(el("p", "none", "No registrations waiting. New online registrations appear here.")); return; }
+  for (const p of r.requests) {
+    const [card, acts] = personCard(p, [["Email", p.email], ["Phone", p.phone], ["Date of birth", dateOnly(p.date_of_birth)],
+      ["Age", p.age != null ? String(p.age) : "—"], ["Sex", p.sex], ["Registered", dayTime(p.registered_at)]]);
+    const approve = el("button", "btn", "Approve"), admit = el("button", "btn ghost", "Approve and admit"), reject = el("button", "btn ghost", "Reject");
+    [approve, admit, reject].forEach(b => b.type = "button");
+    const err = el("div", "note"); err.hidden = true; err.setAttribute("role", "alert");
+    const doApprove = async (thenAdmit) => {
+      approve.disabled = admit.disabled = reject.disabled = true; err.hidden = true;
+      try { await postJSON(`/api/clinic/registrations/${p.id}/approve`, {});
+        updateRequestBadge().catch(() => {});
+        if (thenAdmit) location.hash = "admit-" + p.id; else await renderRequests(); }
+      catch (e) { err.hidden = false; err.textContent = e.message; approve.disabled = admit.disabled = reject.disabled = false; }
+    };
+    approve.onclick = () => doApprove(false);
+    admit.onclick = () => doApprove(true);
+    reject.onclick = () => {
+      if (card.querySelector(".reject")) return;
+      const form = el("div", "reject"), lab = el("label", null, "Reason for rejecting (the patient sees this)"), ta = el("textarea");
+      const id = "rej-" + p.id; lab.htmlFor = id; ta.id = id; ta.maxLength = 500;
+      const go = el("button", "btn", "Reject registration"), cancel = el("button", "btn ghost", "Cancel");
+      go.type = cancel.type = "button"; go.style.marginRight = "8px";
+      cancel.onclick = () => form.remove();
+      go.onclick = async () => {
+        if (ta.value.trim().length < 3) { err.hidden = false; err.textContent = "Write a reason (at least 3 characters)."; ta.focus(); return; }
+        go.disabled = true;
+        try { await postJSON(`/api/clinic/registrations/${p.id}/reject`, { reason: ta.value.trim() }); form.remove(); await renderRequests(); }
+        catch (e) { err.hidden = false; err.textContent = e.message; go.disabled = false; }
+      };
+      form.append(lab, ta, go, cancel); card.insertBefore(form, err); ta.focus();
+    };
+    acts.append(approve, admit, reject); card.append(err);
+    box.append(card);
+  }
+}
+
+/* ---------------- registered patients ---------------- */
+let searchTimer = null;
+$("p-search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderPatients, 250); };
+async function renderPatients() {
+  const q = $("p-search").value.trim();
+  const rows = await api("/api/clinic/patients" + (q ? "?q=" + encodeURIComponent(q) : "")), box = $("patients");
+  box.replaceChildren();
+  if (!rows.length) { box.append(el("p", "none", q ? "No approved patient matches that search." : "No approved registered patients yet.")); return; }
+  for (const p of rows) {
+    const [card, acts] = personCard(p, [["Email", p.email], ["Phone", p.phone], ["Age / sex", `${p.age ?? "—"} / ${p.sex || "—"}`],
+      ["Date of birth", dateOnly(p.date_of_birth)]]);
+    if (p.open_cases.length) card.firstChild.append(el("div", "open", `${p.open_cases.length} open case${p.open_cases.length === 1 ? "" : "s"}`));
+    const admit = el("a", "btn", "Admit"); admit.href = "#admit-" + p.id;
+    admit.setAttribute("aria-label", "Admit " + p.full_name);
+    acts.append(admit); box.append(card);
+  }
+}
+
 /* ---------------- refresh loop ---------------- */
 async function refresh() {
   try {
+    if (view === "requests") await renderRequests();
+    if (view === "patients" && document.activeElement !== $("p-search")) await renderPatients();
     if (view === "board") await renderBoard();
     if (view === "case" && current) await renderCase();
     document.querySelectorAll("#btn-chat, #btn-create").forEach(b => b.disabled = busy);
@@ -305,7 +454,9 @@ async function refresh() {
   await loadPathways();
   $("f-pathway").innerHTML = Object.values(PATHWAYS).map(p => `<option value="${esc(p.id)}">${esc(pathwayLabel(p))}</option>`).join("");
   route();
-  setInterval(() => { if (!busy && view !== "admit" && !document.activeElement?.closest(".composer")) refresh(); }, 5000);
+  updateRequestBadge().catch(() => {});
+  setInterval(() => { if (!busy && view !== "admit" && !document.activeElement?.closest(".composer, .reject")) refresh(); }, 5000);
+  setInterval(() => { if (!document.hidden) updateRequestBadge().catch(() => {}); }, 15000);
 })();
 </script>
 </body>

@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/assets/care.css">
 <style>
   .sheet { min-height: 600px; }
-  .hd { padding-right: 330px; }
+  @media (min-width: 901px) { .hd { padding-right: 330px; } }   /* room for the stamp; on phones it sits below */
   .ai-box { background: var(--blue-soft); border-left: 4px solid var(--blue); padding: 12px 16px; margin-top: 6px; }
   .ai-box p { margin: 0 0 6px; }
   .alertbox { background: var(--red-soft); border-left: 4px solid var(--red); padding: 12px 16px; font: 15px/1.5 var(--sans); margin-top: 18px; }
@@ -30,6 +30,7 @@
   <div class="page-hd"><div><h1>Doctor's queue</h1><p>Cases the coordinator has prepared for you. Nothing reaches the patient until you sign, and every check-in reply is yours.</p></div></div>
   <div class="split">
     <aside class="queue">
+      <h2 id="h-msgs" tabindex="-1">Messages <span class="count" id="n-msgs"></span></h2><ul id="q-msgs"></ul>
       <h2>Waiting for your review <span class="count" id="n-review"></span></h2><ul id="q-review"></ul>
       <h2>Check-ins to review <span class="count" id="n-follow"></span></h2><ul id="q-follow"></ul>
       <h2>Escalations <span class="count" id="n-alerts"></span></h2><ul id="q-alerts"></ul>
@@ -49,6 +50,17 @@
         <div id="imaging-block"><h2 class="sec">Imaging</h2><div id="c-img"></div></div>
         <h2 class="sec">Plan</h2><div id="c-plan"></div>
         <div id="followup-block"><h2 class="sec">Follow-up</h2><div id="c-followup"></div></div>
+        <div id="msgs-block">
+          <h2 class="sec">Messages with the patient <span class="by">no AI: only you and the patient write here</span></h2>
+          <div class="thread" id="thread" aria-live="polite"></div>
+          <div id="compose" class="thread-compose">
+            <label for="t-text">Reply to the patient <span style="font-weight:400;color:var(--ink-2)">(signed with your name; the patient is emailed a notice, never the text)</span></label>
+            <textarea id="t-text"></textarea>
+            <div class="thread-foot"><span class="count" id="t-count" aria-live="polite"></span><button class="btn" id="t-send" type="button">Send reply</button></div>
+            <div class="note" id="t-err" role="alert"></div>
+          </div>
+          <p class="thread-closed" id="t-closed" hidden></p>
+        </div>
 
         <section class="decision" id="decision" hidden>
           <h2>Your decision</h2>
@@ -92,9 +104,17 @@
   </div>
 </div>
 
+<script src="/assets/account.js"></script>
+<script src="/assets/thread.js"></script>
 <script src="/assets/care.js"></script>
 <script>
-topbar("doctor", "You are the doctor: you see the AI's findings and decide. Only your sign-off releases anything to the patient.")
+/* top-bar badge: total unread patient messages */
+const msgLink = CareAccount.node("button", "tb-link", "Messages ");
+msgLink.type = "button"; msgLink.id = "tb-msgs";
+const msgBadge = CareAccount.node("span", "badge zero", "0");
+msgLink.append(msgBadge);
+msgLink.onclick = () => { $("h-msgs").scrollIntoView({ behavior: "smooth", block: "start" }); $("h-msgs").focus({ preventScroll: true }); };
+topbar("doctor", "You are the doctor: you see the AI's findings and decide. Only your sign-off releases anything to the patient.", [msgLink])
   .then(u => { if (u) $("d-name").value = $("f-name").value = u.name; });
 let current = location.hash.slice(1) || null, busy = false, shownFor = "", caseData = null;
 let replyFor = "";   // which pending check-in the reply box was filled for
@@ -191,11 +211,46 @@ async function sendReply() {
 $("btn-send").onclick = sendReply;
 $("btn-approve").onclick = () => decide("approve");
 $("btn-more").onclick = () => decide("more_tests");
-window.addEventListener("hashchange", () => { current = location.hash.slice(1) || null; clearDone($("d-ok")); $("flow").innerHTML = ""; refresh(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { current = location.hash.slice(1) || null; clearDone($("d-ok")); $("flow").innerHTML = "";
+  $("thread").replaceChildren(); delete $("thread").dataset.scrolled; $("t-err").textContent = "";
+  refresh().then(pollMessages); window.scrollTo(0, 0); });
+
+/* ---------------- messages ---------------- */
+async function renderMessages() {
+  const m = await api("/api/doctor/messages");
+  msgBadge.textContent = m.total_unread; msgBadge.className = "badge" + (m.total_unread ? "" : " zero");
+  msgLink.setAttribute("aria-label", `Messages, ${m.total_unread} unread`);
+  $("n-msgs").textContent = m.cases.length;
+  const ul = $("q-msgs"); ul.replaceChildren();
+  if (!m.cases.length) ul.append(Object.assign(document.createElement("li"), { className: "none", textContent: "No messages yet." }));
+  for (const r of m.cases) {
+    const li = document.createElement("li");
+    li.innerHTML = ticketHTML({ ...r, alert: "", recent: [] }, { current: r.session_id === current,
+      wait: `${r.last_from_role === "patient" ? "Patient" : r.last_from} wrote ${ago(r.last_ts)} ago` });
+    if (r.unread) {
+      const b = CareAccount.node("span", "badge", String(r.unread));
+      b.setAttribute("aria-label", `${r.unread} unread`); b.style.float = "right";
+      li.querySelector(".ticket").prepend(b);
+    }
+    li.querySelector(".ticket").onclick = () => { location.hash = r.session_id; };
+    ul.append(li);
+  }
+}
+async function renderThread() {
+  if (!current) return;
+  const t = await api(`/api/doctor/messages/${current}`);
+  CareThread.render($("thread"), t.messages, "doctor");
+  $("compose").hidden = t.read_only;
+  $("t-closed").hidden = !t.read_only; $("t-closed").textContent = t.read_only_reason || "";
+}
+CareThread.composer({ input: $("t-text"), button: $("t-send"), counter: $("t-count"), error: $("t-err"), max: 2000,
+  send: async (text) => { await postJSON(`/api/doctor/messages/${current}`, { body: text }); await renderThread(); await renderMessages(); } });
+async function pollMessages() { try { await renderThread(); await renderMessages(); } catch (e) { console.error(e); } }
 
 async function refresh() { try { await renderQueue(); await renderCase(); } catch (e) { console.error(e); } }
 (async () => {
-  await loadPathways(); await refresh();
+  await loadPathways(); await refresh(); await pollMessages();
+  setInterval(() => { if (!document.hidden) pollMessages(); }, 15000);
   setInterval(() => { if (!busy && !document.activeElement?.closest("#decision, #followup")) refresh(); }, 6000);
 })();
 </script>

@@ -12,6 +12,7 @@ Screens (each needs a login with the right role, enforced on the server):
     /lab              lab: send results                                              lab_staff
     /patient          the patient's own cases                                        patient
     /patient/<case>   one case for the patient (their login, or the private email link)
+                      A patient whose registration is pending/rejected only sees a status page.
     /clinic/single, /clinic/classic, /dev-ui, /docs   only with DEV_MODE=true, staff only
 
 Settings (environment variables or .env):
@@ -36,7 +37,7 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -61,7 +62,7 @@ from care_pathway.pathways import PATHWAYS, get_pathway  # noqa: E402
 from care_pathway.state_schema import CareStep, initial_state  # noqa: E402
 from care_pathway.tools import AUDIT_PREFIX, audit_entry_delta, merged_audit  # noqa: E402
 from care_pathway.triage import suggest_pathway  # noqa: E402
-from server import auth, notify  # noqa: E402
+from server import auth, messages, notify  # noqa: E402
 from server.auth import CLINIC, DOCTOR, LAB, PATIENT, Account, require_dev_staff, require_role  # noqa: E402
 from server.resume_handler import CaseRunner, SignalRejected  # noqa: E402
 
@@ -108,6 +109,17 @@ auth.configure(SESSION_DB_URI, DB_KWARGS)
 app.include_router(auth.router)
 
 
+@app.middleware("http")
+async def _no_store(request: Request, call_next):
+    """Nothing but the static assets may be cached: after logging out, the browser's Back
+    button must not show patient data from its cache."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Pragma", "no-cache")
+    return response
+
+
 @app.exception_handler(auth.LoginRequired)
 async def _to_login(request: Request, exc: auth.LoginRequired):
     return RedirectResponse("/", status_code=303)
@@ -134,7 +146,10 @@ CLINIC_ONLY = require_role(CLINIC)
 DOCTOR_ONLY = require_role(DOCTOR)
 LAB_ONLY = require_role(LAB)
 CASE_FILES = require_role(DOCTOR, CLINIC)               # X-ray and uploaded lab report files
-PATIENT_ONLY = require_role(PATIENT)
+PATIENT_ONLY = require_role(PATIENT)                    # approved patients only (see require_role)
+ANY_PATIENT = require_role(PATIENT, allow_unapproved=True)   # also pending/rejected: their own status only
+# Messaging: strictly doctors, even with DEV_MODE on (clinic and lab staff never get in).
+DOCTOR_MESSAGES = require_role(DOCTOR, dev_staff=False)
 
 
 # ------------------------------------------------------------------ helpers
@@ -268,14 +283,18 @@ async def lab_ui():
     return _page("lab.html")
 
 
-@app.get("/patient", include_in_schema=False, dependencies=[Depends(require_role(PATIENT, page=True))])
-async def patient_home():
-    return _page("patient_home.html")
+@app.get("/patient", include_in_schema=False)
+async def patient_home(user: Account = Depends(require_role(PATIENT, page=True, allow_unapproved=True))):
+    # Pending or rejected registrations see only the "waiting for approval" page.
+    return _page("patient_home.html" if user.approved else "patient_pending.html")
 
 
 @app.get("/patient/{session_id}", include_in_schema=False)
-async def patient_ui(session_id: str):
+async def patient_ui(session_id: str, request: Request):
     """Public page shell. The data API behind it checks the patient's login or private link."""
+    account = await auth.current_account(request)
+    if account and account.role == PATIENT and not account.approved:
+        return RedirectResponse("/patient", status_code=303)
     return _page("patient.html")
 
 
@@ -308,6 +327,10 @@ class NewCase(BaseModel):
     pathway: str = "tb"
     # Optional id chosen by the screen, so it can follow the agents live while the case is created.
     session_id: str = Field("", pattern=r"^(case-[0-9a-f]{8})?$")
+    # Admitting a registered patient: link the case to this account (its email gets the updates).
+    patient_user_id: int | None = None
+    # The patient already has an open case: staff saw the warning and still want a new one.
+    confirm_duplicate: bool = False
 
     @field_validator("pathway")
     @classmethod
@@ -325,14 +348,53 @@ class NewCase(BaseModel):
         return value
 
 
+async def _all_cases() -> list:
+    listing = await session_service.list_sessions(app_name=APP_NAME, user_id=USER_ID)
+    out = []
+    for s in listing.sessions:
+        full = await cases.get(s.id)
+        if full is not None:
+            out.append(full)
+    return out
+
+
+def _open_case_rows(sessions, account_id: int) -> list[dict]:
+    """The account's linked cases that are not COMPLETED."""
+    rows = []
+    for full in sessions:
+        st = full.state
+        if st.get("patient_account_id") == account_id and st.get("current_step") != CareStep.COMPLETED:
+            row = _summary_row(full)
+            rows.append({k: row[k] for k in ("session_id", "name", "pathway_short", "current_step", "opened")})
+    return rows
+
+
 @app.post("/api/cases")
 async def create_case(body: NewCase, user: Account = Depends(CLINIC_ONLY)):
     state = initial_state()
     state["patient_token"] = secrets.token_urlsafe(16)
-    state["contact"] = {"email": body.email} if body.email else {}
-    # A registered patient with this email can see the case after logging in.
-    # Staff confirm the patient's identity in person at the desk.
-    account_id = await auth.find_patient_id(body.email)
+    email = body.email
+    if body.patient_user_id is not None:
+        # Admitting a registered patient from the Patients list: link to exactly that account.
+        account = await auth.get_user(body.patient_user_id)
+        if account is None or account.role != PATIENT:
+            raise HTTPException(404, "No such registered patient.")
+        if account.status != auth.APPROVED:
+            raise HTTPException(409, "Approve this patient's registration before admitting them.")
+        account_id = account.id
+        email = email or account.email
+        if not body.confirm_duplicate:
+            open_rows = _open_case_rows(await _all_cases(), account_id)
+            if open_rows:
+                return JSONResponse(status_code=409, content={
+                    "detail": f"{account.full_name} already has {len(open_rows)} open case"
+                              f"{'' if len(open_rows) == 1 else 's'}. Confirm to open another one.",
+                    "duplicate": True, "open_cases": open_rows})
+    else:
+        # Walk-in: a registered patient with this email can see the case after logging in.
+        # Staff confirm the patient's identity in person at the desk.
+        account_id = await auth.find_patient_id(email)
+    state["contact"] = {"email": email} if email else {}
     if account_id:
         state["patient_account_id"] = account_id
     state.update(audit_entry_delta(state, "user", f"Case opened by {_who(user)}"
@@ -451,6 +513,75 @@ async def case_lab_report(session_id: str):
     return FileResponse(path)
 
 
+# ------------------------------------------------------------------ clinic: registrations and patients
+
+@app.get("/api/clinic/registrations")
+async def registration_requests(user: Account = Depends(CLINIC_ONLY)):
+    """Patients who registered and are waiting for approval (oldest first)."""
+    rows = [auth.patient_profile(u) for u in await auth.list_patients(auth.PENDING)]
+    return {"count": len(rows), "requests": rows}
+
+
+class Rejection(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 3:
+            raise ValueError("Give a reason (at least 3 characters).")
+        return value
+
+
+async def _decide_registration(user_id: int, status: str, staff: Account, reason: str = "") -> dict:
+    try:
+        u = await auth.set_patient_status(user_id, status, staff, reason)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    first = u.full_name.split(" ")[0]
+    ok, detail = await notify.send_quietly(
+        u.email, notify.build_registration_email(first, status == auth.APPROVED, reason))
+    return {"patient": auth.patient_profile(u), "emailed": ok, "audit": await auth.account_audit(u.id)}
+
+
+@app.post("/api/clinic/registrations/{user_id}/approve")
+async def approve_registration(user_id: int, user: Account = Depends(CLINIC_ONLY)):
+    return await _decide_registration(user_id, auth.APPROVED, user)
+
+
+@app.post("/api/clinic/registrations/{user_id}/reject")
+async def reject_registration(user_id: int, body: Rejection, user: Account = Depends(CLINIC_ONLY)):
+    return await _decide_registration(user_id, auth.REJECTED, user, body.reason)
+
+
+@app.get("/api/clinic/patients")
+async def registered_patients(q: str = "", user: Account = Depends(CLINIC_ONLY)):
+    """Approved registered patients, searchable by name, email or phone."""
+    people = await auth.list_patients(auth.APPROVED, q[:100])
+    sessions = await _all_cases()
+    rows = []
+    for u in people:
+        p = auth.patient_profile(u)
+        p["open_cases"] = _open_case_rows(sessions, u.id)
+        rows.append(p)
+    rows.sort(key=lambda r: r["full_name"].lower())
+    return rows
+
+
+@app.get("/api/clinic/patients/{user_id}")
+async def registered_patient(user_id: int, user: Account = Depends(CLINIC_ONLY)):
+    """Pre-fill for the intake form, plus any open cases (for the duplicate warning)."""
+    u = await auth.get_user(user_id)
+    if u is None or u.role != PATIENT:
+        raise HTTPException(404, "No such registered patient.")
+    p = auth.patient_profile(u)
+    p["open_cases"] = _open_case_rows(await _all_cases(), u.id)
+    return p
+
+
 # ------------------------------------------------------------------ doctor API
 
 @app.get("/api/doctor/queue", dependencies=[Depends(DOCTOR_ONLY)])
@@ -508,9 +639,12 @@ async def _patient_case(session_id: str, token: str, request: Request):
     if session is None:
         raise HTTPException(404, NOT_YOURS)
     expected = session.state.get("patient_token", "")
+    account = await auth.current_account(request)
+    if account and account.role == PATIENT and not account.approved:
+        # pending or rejected: no case data at all, whichever way they came in
+        raise HTTPException(403, auth.REJECTED_MSG if account.status == auth.REJECTED else auth.NOT_APPROVED)
     if token and expected and secrets.compare_digest(expected.encode(), token.encode()):
         return session, "email link"
-    account = await auth.current_account(request)
     if account and account.role == PATIENT and session.state.get("patient_account_id") == account.id:
         return session, f"{account.full_name} (patient)"
     raise HTTPException(404, NOT_YOURS)
@@ -532,16 +666,27 @@ def _patient_summary(session) -> dict:
     }
 
 
+@app.get("/api/patient/status")
+async def my_status(user: Account = Depends(ANY_PATIENT)):
+    """The only patient API open to a pending or rejected registration: their own status."""
+    u = await auth.get_user(user.id)
+    return {"name": u.full_name, "status": u.status,
+            "rejection_reason": u.rejection_reason if u.status == auth.REJECTED else None,
+            "registered_at": auth.patient_profile(u)["registered_at"]}
+
+
 @app.get("/api/patient/cases")
 async def my_cases(user: Account = Depends(PATIENT_ONLY)):
-    """The logged-in patient's linked cases (newest first)."""
-    listing = await session_service.list_sessions(app_name=APP_NAME, user_id=USER_ID)
+    """The logged-in patient's linked cases (newest first), with unread doctor messages."""
     rows = []
-    for s in listing.sessions:
-        full = await cases.get(s.id)
-        if full is not None and full.state.get("patient_account_id") == user.id:
+    for full in await _all_cases():
+        if full.state.get("patient_account_id") == user.id:
             rows.append((full.last_update_time or 0, _patient_summary(full)))
-    return [r for _, r in sorted(rows, key=lambda x: x[0], reverse=True)]
+    out = [r for _, r in sorted(rows, key=lambda x: x[0], reverse=True)]
+    unread = await messages.unread_for_patient([r["session_id"] for r in out])
+    for r in out:
+        r["unread"] = unread.get(r["session_id"], 0)
+    return out
 
 
 @app.get("/api/patient/{session_id}")
@@ -768,4 +913,120 @@ async def doctor_follow_up(body: DoctorFollowUp, user: Account = Depends(require
         result = await cases.apply_signal(body.session_id, "doctor_follow_up", delta, who=_who(user))
     except SignalRejected as exc:
         raise HTTPException(409, str(exc))
+    # The reply also goes into the case's message thread, signed by the doctor.
+    sender = user if user is not auth.MACHINE else Account(id=0, email="", full_name=doctor, role=DOCTOR)
+    await messages.add(body.session_id, sender, body.reply, kind=messages.KIND_CHECK_IN_REPLY)
     return {**result, "new_step": step}
+
+
+# ------------------------------------------------------------------ doctor <-> patient messages
+# Stored in the case_messages table, never in the agent's session state: no AI runs and the
+# AI never replies. Only a logged-in, approved patient whose account the case is linked to,
+# and doctors, can read or write. The thread is read-only once the case is COMPLETED.
+
+def _parse_ts(ts: str | None) -> datetime:
+    try:
+        d = datetime.fromisoformat((ts or "").replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+async def _thread(session) -> list[dict]:
+    """The case's messages in time order: care-team inbox messages, doctors and the patient."""
+    rows = await messages.thread(session.id)
+    replies = {m["body"] for m in rows if m["kind"] == messages.KIND_CHECK_IN_REPLY}
+    items = [{**m, "source": "message"} for m in rows]
+    for i, m in enumerate(session.state.get("patient_inbox", []) or []):
+        if m.get("kind") == "doctor_reply" and m.get("text") in replies:
+            continue                     # already in the thread as the doctor's own message
+        doctor = m.get("kind") == "doctor_reply" and m.get("from")
+        items.append({"id": f"inbox-{i}", "from_role": "doctor" if doctor else "care_team",
+                      "from": m.get("from") if doctor else "Care team", "body": m.get("text", ""),
+                      "kind": m.get("kind", ""), "ts": m.get("ts"), "source": "inbox"})
+    items.sort(key=lambda m: _parse_ts(m["ts"]))
+    return items
+
+
+def _thread_state(session) -> dict:
+    st = session.state
+    closed = st.get("current_step") == CareStep.COMPLETED
+    linked = bool(st.get("patient_account_id"))
+    return {"read_only": closed or not linked,
+            "read_only_reason": "This case is closed, so the conversation is read-only." if closed
+            else "" if linked else "This case isn't linked to a patient account, so messages can't be sent.",
+            "max_length": messages.MAX_LENGTH}
+
+
+class NewMessage(BaseModel):
+    body: str = Field(min_length=1, max_length=messages.MAX_LENGTH)
+
+    @field_validator("body")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Write a message first.")
+        return value.strip()
+
+
+async def _patients_own_case(session_id: str, user: Account):
+    """Only the logged-in (approved) patient whose account this case is linked to. 404 otherwise."""
+    session = await cases.get(session_id)
+    if session is None or session.state.get("patient_account_id") != user.id:
+        raise HTTPException(404, NOT_YOURS)
+    return session
+
+
+@app.get("/api/patient/{session_id}/messages")
+async def patient_messages(session_id: str, user: Account = Depends(PATIENT_ONLY)):
+    session = await _patients_own_case(session_id, user)
+    await messages.mark_read(session_id, PATIENT)
+    return {"messages": await _thread(session), **_thread_state(session),
+            "daily_limit": messages.PATIENT_DAILY_LIMIT}
+
+
+@app.post("/api/patient/{session_id}/messages")
+async def patient_send_message(session_id: str, body: NewMessage, user: Account = Depends(PATIENT_ONLY)):
+    session = await _patients_own_case(session_id, user)
+    if _thread_state(session)["read_only"]:
+        raise HTTPException(409, _thread_state(session)["read_only_reason"])
+    if await messages.sent_by_patient_last_day(user.id) >= messages.PATIENT_DAILY_LIMIT:
+        raise HTTPException(429, f"You can send up to {messages.PATIENT_DAILY_LIMIT} messages a day. "
+                                 "Please call the clinic if it can't wait.")
+    return await messages.add(session_id, user, body.body)
+
+
+@app.get("/api/doctor/messages")
+async def doctor_messages(user: Account = Depends(DOCTOR_MESSAGES)):
+    """Cases with messages, newest first, with unread patient messages per case and in total."""
+    rows = []
+    for r in await messages.doctor_overview():
+        session = await cases.get(r["case_id"])
+        if session is None:
+            continue
+        s = _summary_row(session)
+        rows.append({**r, "session_id": session.id, "name": s["name"], "pathway_short": s["pathway_short"],
+                     "current_step": s["current_step"]})
+    return {"total_unread": sum(r["unread"] for r in rows), "cases": rows}
+
+
+@app.get("/api/doctor/messages/{session_id}")
+async def doctor_thread(session_id: str, user: Account = Depends(DOCTOR_MESSAGES)):
+    session = await _require_case(session_id)
+    await messages.mark_read(session_id, DOCTOR)
+    return {"messages": await _thread(session), **_thread_state(session)}
+
+
+@app.post("/api/doctor/messages/{session_id}")
+async def doctor_send_message(session_id: str, body: NewMessage, user: Account = Depends(DOCTOR_MESSAGES)):
+    session = await _require_case(session_id)
+    state = _thread_state(session)
+    if state["read_only"]:
+        raise HTTPException(409, state["read_only_reason"])
+    msg = await messages.add(session_id, user, body.body)
+    # Tell the patient there is a message (never what it says); skipped if email isn't set up.
+    patient = await auth.get_user(session.state["patient_account_id"])
+    if patient is not None:
+        await notify.send_quietly(patient.email, notify.build_new_message_email(
+            patient.full_name.split(" ")[0], session_id))
+    return msg

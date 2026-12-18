@@ -30,6 +30,13 @@ async def _register(c, **over) -> httpx.Response:
     return await c.post("/api/auth/register", json={**GOOD, "email": _email(), **over})
 
 
+async def _approve(client, email) -> None:
+    """Self-registered patients start pending; clinic staff approve them."""
+    user = await auth.find_user(email)
+    r = await client.clinic.post(f"/api/clinic/registrations/{user.id}/approve")
+    assert r.status_code == 200, r.text
+
+
 async def _new_case(client, email="") -> str:
     r = await client.clinic.post("/api/cases", json={
         "name": "Test Patient", "age": 40, "sex": "Male", "phone": "+91 90000 00000",
@@ -87,6 +94,13 @@ async def test_five_failures_lock_the_email_for_15_minutes(monkeypatch, register
             assert r.status_code == 401
         locked = await c.post("/api/auth/login", json={"email": email, "password": password})
         assert locked.status_code == 429 and "15 minutes" in locked.json()["detail"]   # even the right password
+        assert 895 <= locked.json()["retry_after_seconds"] <= 900
+        assert locked.headers["retry-after"] == str(locked.json()["retry_after_seconds"])
+        # the countdown runs down
+        soon = auth._utcnow() + timedelta(minutes=10)
+        monkeypatch.setattr(auth, "_utcnow", lambda: soon)
+        still = await c.post("/api/auth/login", json={"email": email, "password": password})
+        assert still.status_code == 429 and 295 <= still.json()["retry_after_seconds"] <= 300
         later = auth._utcnow() + timedelta(minutes=16)
         monkeypatch.setattr(auth, "_utcnow", lambda: later)
         after = await c.post("/api/auth/login", json={"email": email, "password": password})
@@ -217,6 +231,19 @@ APIS = [
     ("POST", "/webhooks/doctor_decision", {"json": {"session_id": "{sid}", "decision": "approve"}}, {"doctor"}),
     ("POST", "/webhooks/doctor_follow_up", {"json": {"session_id": "{sid}", "outcome": "continue", "reply": "x"}}, {"doctor"}),
     ("POST", "/webhooks/follow_up_due", {"json": {"session_id": "{sid}", "check_in": "x"}}, set()),
+    # registration approval and admitting registered patients
+    ("GET", "/api/clinic/registrations", {}, {"clinic"}),
+    ("POST", "/api/clinic/registrations/999999/approve", {}, {"clinic"}),
+    ("POST", "/api/clinic/registrations/999999/reject", {"json": {"reason": "Not a patient here"}}, {"clinic"}),
+    ("GET", "/api/clinic/patients", {}, {"clinic"}),
+    ("GET", "/api/clinic/patients/999999", {}, {"clinic"}),
+    ("GET", "/api/patient/status", {}, {"patient"}),
+    # doctor <-> patient messages
+    ("GET", "/api/patient/{sid}/messages", {}, {"patient"}),
+    ("POST", "/api/patient/{sid}/messages", {"json": {"body": "hello"}}, {"patient"}),
+    ("GET", "/api/doctor/messages", {}, {"doctor"}),
+    ("GET", "/api/doctor/messages/{sid}", {}, {"doctor"}),
+    ("POST", "/api/doctor/messages/{sid}", {"json": {"body": "hello"}}, {"doctor"}),
 ]
 
 
@@ -307,6 +334,7 @@ async def test_patient_sees_only_linked_cases(client):
     email = _email("linked")
     async with _fresh() as asha:
         assert (await _register(asha, email=email)).status_code == 200
+        await _approve(client, email)
         r = await client.clinic.post("/api/cases", json={
             "name": "Asha Kumari", "age": 35, "sex": "Female", "email": email.upper(),
             "symptoms": "cough 3 weeks", "pathway": "tb"})
@@ -339,7 +367,9 @@ async def test_staff_emails_are_never_linked_as_patients(client):
 
 async def test_patient_without_a_link_sees_the_waiting_message(client):
     async with _fresh() as c:
-        await _register(c)
+        email = _email("nolink")
+        await _register(c, email=email)
+        await _approve(client, email)
         assert (await c.get("/api/patient/cases")).json() == []
         assert "Your care team will link your case at the clinic desk." in (await c.get("/patient")).text \
             or "Your care team will link your case at the clinic desk." in Path(main.STATIC_DIR / "patient_home.html").read_text(encoding="utf-8")
@@ -436,6 +466,9 @@ async def test_dev_mode_lets_staff_use_staff_apis_but_never_patients(client, mon
     assert (await client.patient.get(f"/api/cases/{sid}")).status_code == 403
     assert (await client.patient.post("/webhooks/doctor_decision", json={"session_id": sid, "decision": "approve"})).status_code == 403
     assert (await client.patient.get("/clinic/single")).status_code == 403
+    # messaging stays doctor-only even in DEV_MODE
+    assert (await client.clinic.get("/api/doctor/messages")).status_code == 403
+    assert (await client.lab.post(f"/api/doctor/messages/{sid}", json={"body": "x"})).status_code == 403
 
 
 # ------------------------------------------------------------------ g) passwords are stored hashed
@@ -460,3 +493,44 @@ async def test_passwords_are_stored_as_salted_scrypt_hashes():
 
 def test_webhook_token_fixture_is_wired():
     assert auth.WEBHOOK_TOKEN == WEBHOOK_TOKEN
+
+
+# ------------------------------------------------------------------ lockout countdown, health check, auth page styles
+
+
+async def _lock(c, email):
+    for _ in range(5):
+        await c.post("/api/auth/login", json={"email": email, "password": "Wrong!pass1"})
+    return await c.post("/api/auth/login", json={"email": email, "password": "Wrong!pass1"})
+
+
+async def test_lockout_response_looks_the_same_for_registered_and_unknown_emails():
+    known = _email("known")
+    async with _fresh() as c:
+        await _register(c, email=known)
+        await c.post("/api/auth/logout")
+        a = await _lock(c, known)
+        b = await _lock(c, _email("ghost"))
+    assert a.status_code == b.status_code == 429
+    assert set(a.json()) == set(b.json()) == {"detail", "retry_after_seconds"}
+    assert a.json()["detail"] == b.json()["detail"] == auth.LOCKED_ERROR
+    assert known not in a.text                                   # nothing about the account
+    assert abs(a.json()["retry_after_seconds"] - b.json()["retry_after_seconds"]) <= 2
+
+
+@pytest.mark.parametrize("who", ["anon", "clinic", "patient"])
+async def test_health_is_public_even_with_dev_mode_off(client, who):
+    assert auth.DEV_MODE is False
+    r = await client.role(who).get("/health")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+
+async def test_auth_pages_use_their_own_stylesheet_and_other_screens_do_not(client):
+    for page in ("/", "/register"):
+        html = (await client.anon.get(page)).text
+        assert '/assets/auth.css' in html and '/assets/care.css' not in html, page
+        assert "fonts.googleapis" not in html and "<script src=\"http" not in html, page   # no CDNs
+    assert (await client.anon.get("/assets/auth.css")).status_code == 200
+    for role, page in (("clinic", "/clinic"), ("doctor", "/doctor"), ("lab", "/lab"), ("patient", "/patient")):
+        assert "auth.css" not in (await client.role(role).get(page)).text, page
+    assert "auth.css" not in (await client.anon.get("/patient/case-x")).text

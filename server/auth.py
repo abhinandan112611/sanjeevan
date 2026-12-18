@@ -35,7 +35,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from sqlalchemy import Date, DateTime, Integer, String, delete, select
+from sqlalchemy import Date, DateTime, Integer, String, Text, delete, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -50,6 +50,11 @@ DOCTOR, CLINIC, LAB, PATIENT = "doctor", "clinic_staff", "lab_staff", "patient"
 STAFF = frozenset({DOCTOR, CLINIC, LAB})
 ROLES = STAFF | {PATIENT}
 HOME = {DOCTOR: "/doctor", CLINIC: "/clinic", LAB: "/lab", PATIENT: "/patient"}
+
+# Account status. Patients who register themselves start PENDING until clinic staff approve them;
+# staff accounts (and patient accounts from before approvals existed) are APPROVED.
+PENDING, APPROVED, REJECTED = "pending", "approved", "rejected"
+STATUSES = (PENDING, APPROVED, REJECTED)
 ROLE_LABEL = {DOCTOR: "Doctor", CLINIC: "Clinic staff", LAB: "Lab staff", PATIENT: "Patient"}
 
 # ------------------------------------------------------------------ settings
@@ -103,6 +108,22 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default=APPROVED, server_default=APPROVED)
+    approved_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class AccountAudit(Base):
+    """Who approved or rejected which registration, and when."""
+    __tablename__ = "account_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(30))
+    actor_user_id: Mapped[int] = mapped_column(Integer)
+    actor_name: Mapped[str] = mapped_column(String(100))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class LoginSession(Base):
@@ -138,8 +159,34 @@ def configure(db_uri: str, engine_kwargs: dict | None = None) -> None:
     _ready = False
 
 
+# Columns added after the first release. create_all() never alters an existing table, so an
+# existing database (e.g. data/sessions.db) gets them here. The DEFAULT makes every account that
+# already exists APPROVED, so current patients keep their access.
+_ADDED_USER_COLUMNS = {
+    "status": "VARCHAR(20) NOT NULL DEFAULT 'approved'",
+    "approved_by": "VARCHAR(100)",
+    "approved_at": "{ts}",
+    "rejection_reason": "VARCHAR(500)",
+}
+
+
+def _migrate(conn) -> list[str]:
+    """Adds any missing users columns. Safe to run every start; returns the columns it added."""
+    have = {c["name"] for c in inspect(conn).get_columns("users")}
+    ts = "TIMESTAMP" if conn.dialect.name == "postgresql" else "DATETIME"
+    added = []
+    for name, ddl in _ADDED_USER_COLUMNS.items():
+        if name not in have:
+            exists = " IF NOT EXISTS" if conn.dialect.name == "postgresql" else ""
+            conn.execute(text(f"ALTER TABLE users ADD COLUMN{exists} {name} {ddl.format(ts=ts)}"))
+            added.append(name)
+    if added:
+        logger.info("Database migration: added users columns %s (existing accounts set to approved)", added)
+    return added
+
+
 async def db():
-    """An async DB session; creates the tables on first use."""
+    """An async DB session; creates the tables (and adds new columns) on first use."""
     global _ready
     if _sessions is None:
         raise RuntimeError("auth.configure() was not called")
@@ -148,6 +195,7 @@ async def db():
             if not _ready:
                 async with _engine.begin() as conn:
                     await conn.run_sync(Base.metadata.create_all)
+                    await conn.run_sync(_migrate)
                 _ready = True
     return _sessions()
 
@@ -297,6 +345,11 @@ class Account:
     email: str
     full_name: str
     role: str
+    status: str = APPROVED
+
+    @property
+    def approved(self) -> bool:
+        return self.status == APPROVED
 
     @property
     def label(self) -> str:
@@ -304,26 +357,33 @@ class Account:
 
     def public(self) -> dict:
         return {"name": self.full_name, "role": self.role, "role_label": ROLE_LABEL.get(self.role, self.role),
-                "home": HOME.get(self.role, "/")}
+                "home": HOME.get(self.role, "/"), "status": self.status}
 
 
 MACHINE = Account(id=0, email="", full_name="Webhook token", role="machine")
 
 
 def _account(u: User) -> Account:
-    return Account(id=u.id, email=u.email, full_name=u.full_name, role=u.role)
+    return Account(id=u.id, email=u.email, full_name=u.full_name, role=u.role, status=u.status or APPROVED)
 
 
 async def create_user(email: str, password: str, full_name: str, role: str, phone: str = "",
-                      date_of_birth: date | None = None, sex: str = "") -> Account:
-    """Creates an account. Raises ValueError if the email is taken."""
+                      date_of_birth: date | None = None, sex: str = "", status: str = APPROVED) -> Account:
+    """Creates an account. Raises ValueError if the email is taken.
+
+    Staff accounts are always APPROVED; only a patient account can start PENDING.
+    """
     if role not in ROLES:
         raise ValueError(f"Unknown role {role}")
+    if status not in STATUSES:
+        raise ValueError(f"Unknown status {status}")
+    if role != PATIENT:
+        status = APPROVED
     pw_hash = await asyncio.to_thread(hash_password, password)
     async with await db() as s:
         user = User(email=normalise_email(email), password_hash=pw_hash, full_name=full_name, role=role,
                     phone=phone, date_of_birth=date_of_birth, sex=sex, created_at=_utcnow(),
-                    failed_attempts=0)
+                    failed_attempts=0, status=status)
         s.add(user)
         try:
             await s.commit()
@@ -338,6 +398,71 @@ async def find_user(email: str) -> User | None:
         return (await s.execute(select(User).where(User.email == normalise_email(email)))).scalar_one_or_none()
 
 
+async def get_user(user_id: int) -> User | None:
+    async with await db() as s:
+        return await s.get(User, user_id)
+
+
+def age_on(dob: date | None, today: date | None = None) -> int | None:
+    if dob is None:
+        return None
+    today = today or _utcnow().date()
+    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+
+def patient_profile(u: User) -> dict:
+    """What clinic staff see about a registered patient (never the password hash or lockout data)."""
+    return {"id": u.id, "full_name": u.full_name, "email": u.email, "phone": u.phone or "",
+            "date_of_birth": u.date_of_birth.isoformat() if u.date_of_birth else None,
+            "age": age_on(u.date_of_birth), "sex": u.sex or "", "status": u.status or APPROVED,
+            "registered_at": u.created_at.isoformat() + "Z" if u.created_at else None,
+            "approved_by": u.approved_by, "approved_at": u.approved_at.isoformat() + "Z" if u.approved_at else None,
+            "rejection_reason": u.rejection_reason}
+
+
+async def list_patients(status: str, query: str = "") -> list[User]:
+    async with await db() as s:
+        rows = (await s.execute(select(User).where(User.role == PATIENT, User.status == status)
+                                .order_by(User.created_at))).scalars().all()
+    q = query.strip().lower()
+    if q:
+        digits = re.sub(r"\D", "", q)
+        rows = [u for u in rows if q in u.full_name.lower() or q in u.email.lower()
+                or (len(digits) >= 3 and digits in re.sub(r"\D", "", u.phone or ""))]
+    return list(rows)
+
+
+async def set_patient_status(user_id: int, status: str, actor: "Account", reason: str = "") -> User:
+    """Approves or rejects a PENDING patient registration and writes the account audit log.
+
+    Raises LookupError (no such patient) or ValueError (not pending any more).
+    """
+    async with await db() as s:
+        user = await s.get(User, user_id)
+        if user is None or user.role != PATIENT:
+            raise LookupError("No such patient registration.")
+        if user.status != PENDING:
+            raise ValueError(f"This registration is already {user.status}.")
+        now = _utcnow()
+        user.status = status
+        user.approved_by = actor.full_name
+        user.approved_at = now
+        user.rejection_reason = reason if status == REJECTED else None
+        s.add(AccountAudit(user_id=user.id, action=status, actor_user_id=actor.id, actor_name=actor.full_name,
+                           detail=reason, created_at=now))
+        await s.commit()
+        logger.info("Registration %s %s by %s", user.id, status, actor.label)
+        return user
+
+
+async def account_audit(user_id: int) -> list[dict]:
+    async with await db() as s:
+        rows = (await s.execute(select(AccountAudit).where(AccountAudit.user_id == user_id)
+                                .order_by(AccountAudit.id))).scalars().all()
+    return [{"action": a.action, "by": a.actor_name, "detail": a.detail, "at": a.created_at.isoformat() + "Z"}
+            for a in rows]
+
+
 async def find_patient_id(email: str) -> int | None:
     """The account id of a registered PATIENT with this email, if any."""
     user = await find_user(email) if email else None
@@ -345,7 +470,15 @@ async def find_patient_id(email: str) -> int | None:
 
 
 class LoginLocked(Exception):
-    pass
+    """The email is locked. retry_after: whole seconds until the lock ends (same for every email)."""
+
+    def __init__(self, retry_after: int):
+        super().__init__(retry_after)
+        self.retry_after = retry_after
+
+
+def _seconds_left(until: datetime, now: datetime) -> int:
+    return max(1, int((until - now).total_seconds() + 0.999))
 
 
 async def authenticate(email: str, password: str) -> Account | None:
@@ -365,7 +498,7 @@ async def authenticate(email: str, password: str) -> Account | None:
                 s.add(row)
         if row.locked_until and row.locked_until > now:
             await asyncio.to_thread(verify_password, password, _DUMMY_HASH)
-            raise LoginLocked()
+            raise LoginLocked(_seconds_left(row.locked_until, now))
         ok = await asyncio.to_thread(verify_password, password, user.password_hash if user else _DUMMY_HASH)
         if ok and user is not None:
             user.failed_attempts, user.locked_until = 0, None
@@ -452,8 +585,16 @@ def _webhook_token_ok(request: Request) -> bool:
     return bool(WEBHOOK_TOKEN) and hmac.compare_digest(supplied.encode(), WEBHOOK_TOKEN.encode())
 
 
-def require_role(*roles: str, page: bool = False, webhook: bool = False, dev_staff: bool | None = None):
+NOT_APPROVED = "Your registration is waiting for the clinic's approval."
+REJECTED_MSG = "Your registration was not approved. Please contact the clinic desk."
+
+
+def require_role(*roles: str, page: bool = False, webhook: bool = False, dev_staff: bool | None = None,
+                 allow_unapproved: bool = False):
     """FastAPI dependency: the caller must be logged in with one of `roles`.
+
+    A patient whose registration is pending or rejected gets 403 on every route unless the
+    route sets allow_unapproved (only their status page and status API do).
 
     page:      no login -> redirect to "/" (instead of 401); wrong role -> 403 page.
     webhook:   also accept a machine call with a valid X-Webhook-Token header.
@@ -472,6 +613,10 @@ def require_role(*roles: str, page: bool = False, webhook: bool = False, dev_sta
                 raise LoginRequired()
             raise HTTPException(401, "Please log in.")
         if account.role in allowed or (relax and DEV_MODE and account.role in STAFF):
+            if account.role == PATIENT and not account.approved and not allow_unapproved:
+                if page:
+                    raise PageForbidden()
+                raise HTTPException(403, REJECTED_MSG if account.status == REJECTED else NOT_APPROVED)
             return account
         if page:
             raise PageForbidden()
@@ -575,8 +720,10 @@ async def login(request: Request):
         return JSONResponse({"detail": "Please fix the highlighted fields.", "errors": errors}, status_code=422)
     try:
         account = await authenticate(email, password)
-    except LoginLocked:
-        return JSONResponse({"detail": LOCKED_ERROR}, status_code=429)
+    except LoginLocked as locked:
+        # Same message and timing for every email, registered or not.
+        return JSONResponse({"detail": LOCKED_ERROR, "retry_after_seconds": locked.retry_after},
+                            status_code=429, headers={"Retry-After": str(locked.retry_after)})
     if account is None:
         return JSONResponse({"detail": GENERIC_LOGIN_ERROR}, status_code=401)
     response = JSONResponse({"redirect": HOME[account.role], "user": account.public()})
@@ -593,7 +740,8 @@ async def register(request: Request):
         return JSONResponse({"detail": "Please fix the highlighted fields.", "errors": errors}, status_code=422)
     try:
         account = await create_user(clean["email"], clean["password"], clean["full_name"], PATIENT,
-                                    phone=clean["phone"], date_of_birth=clean["date_of_birth"], sex=clean["sex"])
+                                    phone=clean["phone"], date_of_birth=clean["date_of_birth"], sex=clean["sex"],
+                                    status=PENDING)
     except ValueError:
         msg = "This email is already registered. Try logging in instead."
         return JSONResponse({"detail": msg, "errors": {"email": msg}}, status_code=409)
@@ -613,7 +761,7 @@ async def me(request: Request):
 @router.post("/api/auth/logout")
 async def logout(request: Request):
     await end_session(request.cookies.get(COOKIE, ""))
-    response = JSONResponse({"redirect": "/"})
+    response = JSONResponse({"redirect": "/"}, headers={"Cache-Control": "no-store", "Clear-Site-Data": '"cache"'})
     response.delete_cookie(COOKIE, path="/")
     return response
 

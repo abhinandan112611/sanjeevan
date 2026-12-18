@@ -3,65 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Register · Care Pathway</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/care.css">
+<title>Create account · Care Pathway</title>
+<link rel="stylesheet" href="/assets/auth.css">
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a></header>
-<main class="authwrap wide">
-  <h1>Create your patient account</h1>
-  <p class="lede">See your messages from the clinic and send your check-ins. Use the same email you give at the clinic desk, so your case can be linked to you.</p>
-  <form class="authcard" id="form" novalidate>
-    <label for="full_name">Full name</label>
-    <input id="full_name" autocomplete="name" maxlength="100" required aria-describedby="e-full_name">
-    <p class="ferr" id="e-full_name" role="alert"></p>
-
-    <label for="email">Email</label>
-    <input id="email" type="email" autocomplete="email" maxlength="254" required aria-describedby="e-email">
-    <p class="ferr" id="e-email" role="alert"></p>
-
-    <div class="pair2">
-      <div>
-        <label for="phone">Mobile number</label>
-        <input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" maxlength="20" required aria-describedby="e-phone">
-        <p class="ferr" id="e-phone" role="alert"></p>
-      </div>
-      <div>
-        <label for="date_of_birth">Date of birth</label>
-        <input id="date_of_birth" type="date" autocomplete="bday" required aria-describedby="e-date_of_birth">
-        <p class="ferr" id="e-date_of_birth" role="alert"></p>
-      </div>
+<main class="auth-page">
+  <div class="auth-card">
+    <div class="auth-logo" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
     </div>
+    <h1>Create a patient account</h1>
+    <p class="auth-subtitle">For patients only. Staff accounts are set up by the clinic.</p>
 
-    <label for="sex">Sex</label>
-    <select id="sex" required aria-describedby="e-sex">
-      <option value="">Choose…</option><option>Male</option><option>Female</option><option>Other</option>
-    </select>
-    <p class="ferr" id="e-sex" role="alert"></p>
-
-    <div class="pair2">
-      <div>
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="e-password p-hint">
-        <p class="ferr" id="e-password" role="alert"></p>
+    <form id="form" novalidate>
+      <label for="full_name">Full name</label>
+      <div class="auth-input" id="w-full_name">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <input id="full_name" name="full_name" autocomplete="name" maxlength="100" placeholder="Your full name" required aria-describedby="e-full_name">
       </div>
-      <div>
-        <label for="confirm_password">Confirm password</label>
-        <input id="confirm_password" type="password" autocomplete="new-password" maxlength="128" required aria-describedby="e-confirm_password">
-        <p class="ferr" id="e-confirm_password" role="alert"></p>
-      </div>
-    </div>
-    <p class="hint" id="p-hint">8 to 128 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.</p>
+      <p class="field-error" id="e-full_name"></p>
 
-    <button class="btn" id="btn-register" type="submit">Create account</button>
-    <div class="note" id="err" role="alert"></div>
-  </form>
-  <p class="authalt">Already registered? <a href="/">Log in</a></p>
-  <p class="authalt" style="font-size:12.5px">Research prototype. Use made-up details, never real patient data.</p>
+      <label for="email">Email</label>
+      <div class="auth-input" id="w-email">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="you@example.com" required aria-describedby="e-email e-hint">
+      </div>
+      <p class="field-error" id="e-email"></p>
+      <p class="field-hint" id="e-hint">Use the email you give at the clinic desk, so your case can be linked to you.</p>
+
+      <label for="phone">Mobile number</label>
+      <div class="auth-input" id="w-phone">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="+91 98765 43210" required aria-describedby="e-phone">
+      </div>
+      <p class="field-error" id="e-phone"></p>
+
+      <div class="auth-row">
+        <div>
+          <label for="date_of_birth">Date of birth</label>
+          <div class="auth-input" id="w-date_of_birth">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+            <input id="date_of_birth" name="date_of_birth" type="date" autocomplete="bday" required aria-describedby="e-date_of_birth">
+          </div>
+          <p class="field-error" id="e-date_of_birth"></p>
+        </div>
+        <div>
+          <label for="sex">Sex</label>
+          <select class="auth-select" id="sex" name="sex" required aria-describedby="e-sex">
+            <option value="">Choose…</option><option>Male</option><option>Female</option><option>Other</option>
+          </select>
+          <p class="field-error" id="e-sex"></p>
+        </div>
+      </div>
+
+      <label for="password">Password</label>
+      <div class="auth-input" id="w-password">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <input id="password" name="password" type="password" autocomplete="new-password" maxlength="128" placeholder="At least 8 characters" required aria-describedby="e-password p-hint">
+        <button type="button" class="password-toggle" data-for="password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="field-error" id="e-password"></p>
+      <p class="field-hint" id="p-hint">8 to 128 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.</p>
+
+      <label for="confirm_password">Confirm password</label>
+      <div class="auth-input" id="w-confirm_password">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" maxlength="128" placeholder="Type it again" required aria-describedby="e-confirm_password">
+        <button type="button" class="password-toggle" data-for="confirm_password" aria-label="Show confirm password" aria-pressed="false">Show</button>
+      </div>
+      <p class="field-error" id="e-confirm_password"></p>
+
+      <div class="auth-error" id="err" role="alert" hidden></div>
+
+      <button type="submit" class="auth-submit" id="btn-register">Create account</button>
+    </form>
+
+    <p class="auth-switch">Already have an account? <a href="/">Sign in</a></p>
+    <p class="auth-footnote">Research prototype. Use made-up details, never real patient data.</p>
+  </div>
 </main>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const FIELDS = ["full_name", "email", "phone", "date_of_birth", "sex", "password", "confirm_password"];
@@ -115,27 +136,42 @@ function show(errors, only) {
   for (const f of only || FIELDS) {
     $("e-" + f).textContent = errors[f] || "";
     $(f).setAttribute("aria-invalid", errors[f] ? "true" : "false");
+    const wrap = $("w-" + f);
+    if (wrap) wrap.classList.toggle("invalid", !!errors[f]);
   }
 }
+function showError(text) { $("err").textContent = text || ""; $("err").hidden = !text; }
+
+/* Show / Hide password */
+document.querySelectorAll(".password-toggle").forEach(btn => btn.onclick = () => {
+  const input = $(btn.dataset.for), reveal = input.type === "password";
+  const what = btn.dataset.for === "password" ? "password" : "confirm password";
+  input.type = reveal ? "text" : "password";
+  btn.textContent = reveal ? "Hide" : "Show";
+  btn.setAttribute("aria-label", (reveal ? "Hide " : "Show ") + what);
+  btn.setAttribute("aria-pressed", reveal ? "true" : "false");
+});
+
 const touched = new Set();
 for (const f of FIELDS) $(f).addEventListener("blur", () => { touched.add(f); show(check()[0], [...touched]); });
 
 $("form").onsubmit = async (ev) => {
   ev.preventDefault();
-  $("err").textContent = "";
+  showError("");
   const [errors, body] = check();
   show(errors);
   if (Object.keys(errors).length) { $(Object.keys(errors)[0]).focus(); return; }
-  $("btn-register").disabled = true; $("btn-register").textContent = "Creating your account…";
+  const btn = $("btn-register");
+  btn.disabled = true; btn.textContent = "Creating account...";
   try {
     const res = await fetch("/api/auth/register", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const out = await res.json().catch(() => ({}));
     if (res.ok) { location.href = out.redirect || "/patient"; return; }
     if (out.errors) { show(out.errors); const first = FIELDS.find(f => out.errors[f]); if (first) $(first).focus(); }
-    $("err").textContent = out.detail || "Could not create your account. Please try again.";
-  } catch { $("err").textContent = "Could not reach the server. Please try again."; }
-  finally { $("btn-register").disabled = false; $("btn-register").textContent = "Create account"; }
+    showError(out.detail || "Could not create your account. Please try again.");
+  } catch { showError("Could not reach the server. Please try again."); }
+  finally { btn.disabled = false; btn.textContent = "Create account"; }
 };
 $("full_name").focus();
 </script>

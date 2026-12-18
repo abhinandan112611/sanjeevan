@@ -3,34 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Log in · Care Pathway</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/care.css">
+<title>Sign in · Care Pathway</title>
+<link rel="stylesheet" href="/assets/auth.css">
 </head>
 <body>
-<header class="topbar"><a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a></header>
-<main class="authwrap">
-  <h1>Log in</h1>
-  <p class="lede">Doctors, clinic and lab staff, and patients all log in here. You'll go straight to your own screen.</p>
-  <form class="authcard" id="form" novalidate>
-    <label for="email">Email</label>
-    <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required aria-describedby="e-email">
-    <p class="ferr" id="e-email" role="alert"></p>
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="e-password">
-    <p class="ferr" id="e-password" role="alert"></p>
-    <button class="btn" id="btn-login" type="submit">Log in</button>
-    <div class="note" id="err" role="alert"></div>
-  </form>
-  <p class="authalt">New patient? <a href="/register">Register</a></p>
-  <p class="authalt" style="font-size:12.5px">Research prototype. Never enter real patient data.</p>
+<main class="auth-page">
+  <!-- Sign-in form -->
+  <div class="auth-card" id="login-card">
+    <div class="auth-logo" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+    </div>
+    <h1>Sign in to Care Pathway</h1>
+    <p class="auth-subtitle">Clinic, lab, doctor and patient portal</p>
+
+    <form id="form" novalidate>
+      <label for="email">Email</label>
+      <div class="auth-input" id="w-email">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        <input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254"
+               placeholder="you@example.com" required aria-describedby="e-email">
+      </div>
+      <p class="field-error" id="e-email"></p>
+
+      <label for="password">Password</label>
+      <div class="auth-input" id="w-password">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128"
+               placeholder="Enter password" required aria-describedby="e-password">
+        <button type="button" class="password-toggle" data-for="password" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+      <p class="field-error" id="e-password"></p>
+
+      <div class="notice warning" id="wait" role="status" hidden></div>
+      <div class="auth-error" id="err" role="alert" hidden></div>
+
+      <button type="submit" class="auth-submit" id="btn-login">Sign in</button>
+    </form>
+
+    <p class="auth-switch">No account yet? <a href="/register">Create an account</a></p>
+    <p class="auth-footnote">Research prototype. Never enter real patient data.</p>
+  </div>
+
+  <!-- Shown instead of the form when the server can't be reached -->
+  <div class="auth-card server-down" id="down-card" hidden>
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M6 14H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-2"/><path d="M6 6h.01"/><path d="M6 18h.01"/><path d="m13 6-4 6h6l-4 6"/></svg>
+    <h2>Server not available</h2>
+    <p>Unable to connect. Start the server and try again.</p>
+    <button type="button" class="auth-submit" id="btn-retry">Try again</button>
+  </div>
 </main>
+
 <script>
 const $ = (id) => document.getElementById(id);
+const FIELDS = ["email", "password"];
 const EMAIL_RE = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+let loading = false, waitUntil = 0, waitTimer = null;
 
+/* ---------- validation: the same rules the server applies (server/auth.py validate_login) ---------- */
 function check() {
   const email = $("email").value.trim().toLowerCase(), password = $("password").value, errors = {};
   if (!email) errors.email = "Enter your email address.";
@@ -40,31 +69,102 @@ function check() {
   else if (password.length > 128) errors.password = "Password must be 128 characters or fewer.";
   return [errors, email, password];
 }
-function show(errors) {
-  for (const f of ["email", "password"]) {
+function showFieldErrors(errors, only) {
+  for (const f of only || FIELDS) {
     $("e-" + f).textContent = errors[f] || "";
     $(f).setAttribute("aria-invalid", errors[f] ? "true" : "false");
+    $("w-" + f).classList.toggle("invalid", !!errors[f]);
   }
 }
-for (const f of ["email", "password"]) $(f).addEventListener("blur", () => { if ($(f).value) show(check()[0]); });
+function showError(text) { $("err").textContent = text || ""; $("err").hidden = !text; }
 
+/* ---------- Show / Hide password ---------- */
+document.querySelectorAll(".password-toggle").forEach(btn => btn.onclick = () => {
+  const input = $(btn.dataset.for), show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.textContent = show ? "Hide" : "Show";
+  btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  btn.setAttribute("aria-pressed", show ? "true" : "false");
+});
+
+/* ---------- lockout countdown ---------- */
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const secondsLeft = () => Math.max(0, Math.ceil((waitUntil - Date.now()) / 1000));
+function renderButton() {
+  const left = secondsLeft();
+  $("btn-login").disabled = loading || left > 0;
+  $("btn-login").textContent = loading ? "Signing in..." : left > 0 ? `Wait ${mmss(left)}` : "Sign in";
+}
+function startWait(seconds) {
+  waitUntil = Date.now() + seconds * 1000;
+  showError("");
+  clearInterval(waitTimer);
+  const tick = () => {
+    const left = secondsLeft();
+    if (left <= 0) { stopWait(); return; }
+    $("wait").textContent = `Too many failed attempts. Try again in ${mmss(left)}.`;
+    $("wait").hidden = false;
+    renderButton();
+  };
+  tick();
+  waitTimer = setInterval(tick, 1000);
+}
+function stopWait() {
+  clearInterval(waitTimer); waitTimer = null; waitUntil = 0;
+  $("wait").hidden = true; $("wait").textContent = "";
+  renderButton();
+}
+// The lock is per email: a different email gets a fresh start.
+$("email").addEventListener("input", () => { if (waitUntil) stopWait(); });
+
+for (const f of FIELDS) $(f).addEventListener("blur", () => { if ($(f).value) showFieldErrors(check()[0], [f]); });
+
+/* ---------- server not reachable ---------- */
+function serverDown(down) {
+  $("login-card").hidden = down;
+  $("down-card").hidden = !down;
+  (down ? $("btn-retry") : $("email")).focus();
+}
+$("btn-retry").onclick = async () => {
+  $("btn-retry").disabled = true; $("btn-retry").textContent = "Checking...";
+  try {
+    const r = await fetch("/health", { cache: "no-store" });
+    if (r.ok) { showError(""); serverDown(false); }
+  } catch { /* still down */ }
+  finally { $("btn-retry").disabled = false; $("btn-retry").textContent = "Try again"; }
+};
+
+/* ---------- sign in ---------- */
 $("form").onsubmit = async (e) => {
   e.preventDefault();
-  $("err").textContent = "";
+  if (loading || secondsLeft() > 0) return;
+  showError("");
   const [errors, email, password] = check();
-  show(errors);
+  showFieldErrors(errors);
   if (Object.keys(errors).length) { $(Object.keys(errors)[0]).focus(); return; }
-  $("btn-login").disabled = true; $("btn-login").textContent = "Logging in…";
+
+  loading = true; renderButton();
+  let res;
   try {
-    const res = await fetch("/api/auth/login", { method: "POST", credentials: "same-origin",
+    res = await fetch("/api/auth/login", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok) { location.href = body.redirect || "/"; return; }
-    if (body.errors) show(body.errors);
-    $("err").textContent = body.detail || "Could not log in. Please try again.";
-    $("password").value = ""; $("password").focus();
-  } catch { $("err").textContent = "Could not reach the server. Please try again."; }
-  finally { $("btn-login").disabled = false; $("btn-login").textContent = "Log in"; }
+  } catch {
+    loading = false; renderButton();
+    serverDown(true);                       // no response at all
+    return;
+  }
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) { location.href = body.redirect || "/"; return; }
+  loading = false;
+  if (res.status === 429 && body.retry_after_seconds) {
+    startWait(body.retry_after_seconds);
+  } else {
+    if (body.errors) showFieldErrors(body.errors);
+    showError(body.detail || "Could not sign in. Please try again.");
+    renderButton();
+  }
+  $("password").value = "";
+  $("password").focus();
 };
 $("email").focus();
 </script>

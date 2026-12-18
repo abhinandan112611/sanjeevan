@@ -80,3 +80,56 @@ async def send_email(to: str, subject: str, text: str, page: str) -> tuple[bool,
         return True, "sent"
     except httpx.HTTPError as exc:
         return False, f"{type(exc).__name__}: {exc}"
+
+
+def _simple_email(greeting: str, lines: list[str], link: str = "", button: str = "") -> tuple[str, str]:
+    """Plain text + HTML for a short notice. Every value is escaped for the HTML part."""
+    text = greeting + "\n\n" + "\n\n".join(lines) + (f"\n\n{link}" if link else "") + (
+        "\n\nCity Clinic care team\n\nThis is a research prototype. In an emergency, go to the "
+        "nearest hospital or call 108.")
+    paras = "".join(f'<p style="font-size:15px;line-height:1.5">{html.escape(x)}</p>' for x in lines)
+    btn = (f'<p><a href="{html.escape(link)}" style="display:inline-block;background:#1f2a30;color:#fff;'
+           f'text-decoration:none;padding:10px 18px;border-radius:6px">{html.escape(button)}</a></p>') if link else ""
+    page = f"""<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1f2a30">
+  <p style="font-size:13px;color:#56636a;margin:0 0 16px">City Clinic</p>
+  <p>{html.escape(greeting)}</p>{paras}{btn}
+  <p style="font-size:12px;color:#85918f">City Clinic care team. Research prototype, not a medical service.
+  In an emergency, go to the nearest hospital or call 108.</p>
+</div>"""
+    return text, page
+
+
+def _base() -> str:
+    return os.getenv("PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
+def build_registration_email(first_name: str, approved: bool, reason: str = "") -> tuple[str, str, str]:
+    greeting = f"Dear {first_name}," if first_name else "Hello,"
+    if approved:
+        subject = "Your City Clinic registration is approved"
+        text, page = _simple_email(greeting, ["The clinic has approved your registration. You can now log in to see "
+                                              "your care page and message your doctor."], _base() + "/", "Log in")
+    else:
+        subject = "About your City Clinic registration"
+        text, page = _simple_email(greeting, ["The clinic could not approve your registration.",
+                                              f"Reason: {reason}", "Please contact the clinic desk."])
+    return subject, text, page
+
+
+def build_new_message_email(first_name: str, session_id: str) -> tuple[str, str, str]:
+    """Never contains the message itself: only that there is one, and a link (login needed)."""
+    greeting = f"Dear {first_name}," if first_name else "Hello,"
+    text, page = _simple_email(greeting, ["You have a new message from your doctor. Log in to read it."],
+                               f"{_base()}/patient/{session_id}", "Read the message")
+    return "You have a new message from your doctor", text, page
+
+
+async def send_quietly(to: str, built: tuple[str, str, str]) -> tuple[bool, str]:
+    """Sends if email is set up; otherwise does nothing. Never raises."""
+    if not to or not configured():
+        return False, "skipped (email not set up)"
+    subject, text, page = built
+    ok, detail = await send_email(to, subject, text, page)
+    if not ok:
+        logger.warning("Email %r not sent: %s", subject, detail)
+    return ok, detail

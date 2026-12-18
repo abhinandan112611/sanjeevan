@@ -81,25 +81,21 @@ const ICONS = {
 };
 const ROLE_TAG = { clinic: "Clinic staff", doctor: "Doctor", lab: "Lab" };
 let ME = null;   // the logged-in user: { name, role, role_label, home }
-/* Top bar: brand, who is logged in, and Log out. No links to other roles' screens:
-   each role only ever sees its own screen (the server enforces this too). */
-function topbar(active, roleLine) {
+/* Top bar: brand, who is logged in, and Log out (drawn by assets/account.js, shared by every
+   logged-in page). No links to other roles' screens: each role only sees its own screen.
+   extra: nodes to show before the name (e.g. the doctor's unread-messages badge). */
+function topbar(active, roleLine, extra) {
   if (active) document.body.dataset.role = active;
   $("topbar").innerHTML = `<a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a>
     <div class="userbox" id="userbox"></div>
     ${roleLine ? `<div class="who-am-i"><span class="tag">${ROLE_TAG[active] || ""}</span>${roleLine}</div>` : ""}`;
   return api("/api/auth/me").then(u => {
     ME = u;
-    $("userbox").innerHTML = `<span class="uname">${esc(u.name)}</span><span class="urole">${esc(u.role_label)}</span>
-      <button class="btn ghost small" id="btn-logout" type="button">Log out</button>`;
-    $("btn-logout").onclick = logout;
+    CareAccount.userBox($("userbox"), u, extra);
     return u;
   }).catch(() => null);
 }
-async function logout() {
-  await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
-  location.href = "/";
-}
+const logout = () => CareAccount.logout();
 
 /* ---------------- case file pieces (used by the clinic and doctor screens) ---------------- */
 function stampHTML(step, busy, sinceTs) {

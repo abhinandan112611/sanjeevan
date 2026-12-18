@@ -1,0 +1,381 @@
+/* =====================================================
+   Login and registration pages only (login.html, register.html).
+   The clinic, doctor, lab and patient screens use care.css and are not affected.
+   Light, quiet palette: warm greys and one muted accent.
+===================================================== */
+
+:root {
+  /* Surfaces */
+  --color-bg: #f7f6f4;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1efec;
+  --color-surface-hover: #f4f2ef;
+
+  /* Borders */
+  --color-border: #dcd9d4;
+  --color-border-strong: #c4c0ba;
+
+  /* Text */
+  --color-text: #1f1e1c;
+  --color-text-secondary: #67645f;
+  --color-text-muted: #8e8a84;
+
+  /* Accent (buttons, links) */
+  --color-accent: #4d6b68;
+  --color-accent-hover: #3f5956;
+  --color-accent-soft: #e6ecea;
+  --color-on-accent: #ffffff;
+
+  /* Status */
+  --color-critical: #9a4a45;
+  --color-critical-bg: #f3e6e4;
+  --color-high: #8f6b2c;
+  --color-high-bg: #f4ede0;
+  --color-success: #4f6b52;
+  --color-success-bg: #e6eee6;
+
+  /* Type & shape */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+  width: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  background: var(--color-bg);
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Visible keyboard focus everywhere (inputs show the ring on their wrapper instead). */
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ---------------- Auth pages (login / register) ---------------- */
+
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: var(--color-bg);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.auth-logo {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.auth-card h1 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.auth-subtitle {
+  margin-bottom: var(--space-5);
+  color: var(--color-text-secondary);
+}
+
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.auth-card label {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+/* Two fields side by side (register), stacked on narrow screens. */
+.auth-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--space-3);
+}
+
+.auth-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+@media (max-width: 480px) {
+  .auth-page {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .auth-card {
+    padding: var(--space-5) var(--space-4);
+  }
+
+  .auth-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------- Forms ---------------- */
+
+.auth-input,
+.auth-select {
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.auth-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 10px;
+  color: var(--color-text-muted);
+}
+
+.auth-input svg {
+  flex: none;
+}
+
+.auth-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+}
+
+.auth-input input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.auth-select {
+  width: 100%;
+  padding: 8px 10px;
+  appearance: auto;
+}
+
+.auth-input:focus-within,
+.auth-select:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+/* A field with an error keeps its red border until it is fixed. */
+.auth-input.invalid,
+.auth-select[aria-invalid="true"] {
+  border-color: var(--color-critical);
+}
+
+.auth-input.invalid:focus-within,
+.auth-select[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px var(--color-critical-bg);
+}
+
+.password-toggle {
+  flex: none;
+  padding: 2px 0 2px 4px;
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.password-toggle:hover {
+  color: var(--color-text);
+}
+
+/* Inline error under a field. */
+.field-error {
+  font-size: var(--text-xs);
+  color: var(--color-critical);
+  line-height: 1.4;
+}
+
+.field-error:empty {
+  display: none;
+}
+
+.field-hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+/* ---------------- Messages ---------------- */
+
+.notice,
+.auth-error,
+.auth-success {
+  margin-top: var(--space-3);
+  padding: 10px var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left-width: 3px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.auth-error {
+  border-left-color: var(--color-critical);
+  background: var(--color-critical-bg);
+}
+
+.auth-success {
+  border-left-color: var(--color-success);
+  background: var(--color-success-bg);
+}
+
+.notice.warning {
+  border-left-color: var(--color-high);
+  background: var(--color-high-bg);
+}
+
+/* ---------------- Buttons ---------------- */
+
+.auth-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-4);
+  padding: 9px 14px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.auth-submit:hover:not(:disabled) {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+
+.auth-submit:disabled {
+  opacity: 0.55;
+}
+
+.auth-switch {
+  margin-top: var(--space-5);
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.auth-switch a {
+  color: var(--color-accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth-switch a:hover {
+  color: var(--color-accent-hover);
+}
+
+.auth-footnote {
+  margin-top: var(--space-3);
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+/* ---------------- Server not available ---------------- */
+
+.server-down {
+  text-align: center;
+}
+
+.server-down svg {
+  color: var(--color-text-muted);
+}
+
+.server-down h2 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.server-down p {
+  color: var(--color-text-secondary);
+}
