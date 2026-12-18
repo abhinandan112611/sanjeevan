@@ -1,6 +1,6 @@
-# Care Pathway Coordinator
+# Sanjeevan
 
-A long-running, multi-agent AI system that runs a patient's diagnosis-and-treatment
+**AI care pathway coordinator.** A long-running, multi-agent AI system that runs a patient's diagnosis-and-treatment
 pathway over days or months, built with Google's Agent Development Kit (ADK).
 
 The engine is disease-agnostic. Five pathways run on it, all defined in one config file

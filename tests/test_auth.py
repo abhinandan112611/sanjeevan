@@ -534,3 +534,20 @@ async def test_auth_pages_use_their_own_stylesheet_and_other_screens_do_not(clie
     for role, page in (("clinic", "/clinic"), ("doctor", "/doctor"), ("lab", "/lab"), ("patient", "/patient")):
         assert "auth.css" not in (await client.role(role).get(page)).text, page
     assert "auth.css" not in (await client.anon.get("/patient/case-x")).text
+
+
+async def test_the_app_is_branded_sanjeevan(client):
+    """Every screen a person sees says Sanjeevan; the old product name is gone from them."""
+    login = (await client.anon.get("/")).text
+    assert "<title>Sign in · Sanjeevan</title>" in login and "Sign in to Sanjeevan" in login
+    assert "AI care pathway coordinator" in login
+    assert "Sanjeevan" in (await client.anon.get("/register")).text
+    for role, page in (("clinic", "/clinic"), ("doctor", "/doctor"), ("lab", "/lab"), ("patient", "/patient")):
+        html = (await client.role(role).get(page)).text
+        assert "Sanjeevan" in html and "Care Pathway" not in html, page
+    js = (await client.anon.get("/assets/care.js")).text
+    assert ">Sanjeevan<small>" in js and "Care Pathway<small>" not in js
+    from server import notify
+    subject, text, page = notify.build_email("Asha", {"kind": "instructions", "text": "x"}, "http://x/p")
+    assert "Sanjeevan" in text and "Sanjeevan" in page and "Care Pathway" not in text + page
+    assert main.app.title == "Sanjeevan"

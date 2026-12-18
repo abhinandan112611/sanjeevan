@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Care Pathway Chart</title>
+<title>Sanjeevan · Chart</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -178,7 +178,7 @@
 
   <!-- ================= REGISTER ================= -->
   <aside class="register">
-    <div class="brand">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></div>
+    <div class="brand">Sanjeevan<small>City Clinic · AI care pathway coordinator, research prototype</small></div>
     <button class="new" id="btn-new">+ New patient</button>
     <h2>Patient register</h2>
     <ul class="files" id="case-list"></ul>
@@ -445,7 +445,7 @@ function renderHeader(st) {
   $("c-ref").textContent = `Case ${data.session_id.replace("case-", "")}${log.length ? " · opened " + dayTime(log[0].ts) : ""}`;
   const path = esc(pw(st.pathway_id)?.name || "Not set");
   $("c-fields").innerHTML = `<div><small>Age / sex</small>${esc(p.age ?? "—")} / ${esc((p.sex || "—").charAt(0))}</div>
-    <div><small>Pathway</small>${path}</div><div><small>Phone</small>${esc(p.phone || "—")}</div><div><small>Coordinator</small>Care Pathway AI</div>`;
+    <div><small>Pathway</small>${path}</div><div><small>Phone</small>${esc(p.phone || "—")}</div><div><small>Coordinator</small>Sanjeevan AI</div>`;
   const step = st.current_step, end = ["ESCALATED", "COMPLETED"].includes(step);
   const idx = end ? ORDER.length - 1 : ORDER.indexOf(step);
   $("c-trail").innerHTML = TRAIL.map((t, i) => {

@@ -7,7 +7,7 @@ links to the patient's private portal page.
 
 Settings (.env / Render):
     RESEND_API_KEY   re_... key from resend.com (no key = emails are skipped and logged)
-    EMAIL_FROM       default "Care Pathway <onboarding@resend.dev>". Resend's test sender
+    EMAIL_FROM       default "Sanjeevan <onboarding@resend.dev>". Resend's test sender
                      only delivers to the address you signed up with; verify a domain to
                      send to anyone.
     PUBLIC_BASE_URL  the site's address for links, e.g. https://care-pathway-agent.onrender.com
@@ -45,14 +45,14 @@ def build_email(first_name: str, message: dict, link: str) -> tuple[str, str, st
     greeting = f"Dear {first_name}," if first_name else "Hello,"
     body = message.get("text", "")
     text = (f"{greeting}\n\n{body}\n\nSee all your messages and check in here:\n{link}\n\n"
-            "City Clinic care team\n\nThis is a research prototype. In an emergency, go to the "
+            "City Clinic care team\n\nSent by Sanjeevan, a research prototype. In an emergency, go to the "
             "nearest hospital or call 108.")
     page = f"""<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1f2a30">
   <p style="font-size:13px;color:#56636a;margin:0 0 16px">City Clinic</p>
   <p>{html.escape(greeting)}</p>
   <p style="font-size:16px;line-height:1.5;background:#f4f7f5;border-radius:8px;padding:14px 16px">{html.escape(body)}</p>
   <p><a href="{html.escape(link)}" style="display:inline-block;background:#1f2a30;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px">Open your care page</a></p>
-  <p style="font-size:12px;color:#85918f">City Clinic care team. Research prototype, not a medical service.
+  <p style="font-size:12px;color:#85918f">City Clinic care team. Sent by Sanjeevan, a research prototype, not a medical service.
   In an emergency, go to the nearest hospital or call 108.</p>
 </div>"""
     return subject, text, page
@@ -63,7 +63,7 @@ async def send_email(to: str, subject: str, text: str, page: str) -> tuple[bool,
     key = os.getenv("RESEND_API_KEY", "")
     if not key:
         return False, "email is not set up (no RESEND_API_KEY)"
-    sender = os.getenv("EMAIL_FROM", "Care Pathway <onboarding@resend.dev>")
+    sender = os.getenv("EMAIL_FROM", "Sanjeevan <onboarding@resend.dev>")
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(
@@ -85,7 +85,7 @@ async def send_email(to: str, subject: str, text: str, page: str) -> tuple[bool,
 def _simple_email(greeting: str, lines: list[str], link: str = "", button: str = "") -> tuple[str, str]:
     """Plain text + HTML for a short notice. Every value is escaped for the HTML part."""
     text = greeting + "\n\n" + "\n\n".join(lines) + (f"\n\n{link}" if link else "") + (
-        "\n\nCity Clinic care team\n\nThis is a research prototype. In an emergency, go to the "
+        "\n\nCity Clinic care team\n\nSent by Sanjeevan, a research prototype. In an emergency, go to the "
         "nearest hospital or call 108.")
     paras = "".join(f'<p style="font-size:15px;line-height:1.5">{html.escape(x)}</p>' for x in lines)
     btn = (f'<p><a href="{html.escape(link)}" style="display:inline-block;background:#1f2a30;color:#fff;'
@@ -93,7 +93,7 @@ def _simple_email(greeting: str, lines: list[str], link: str = "", button: str =
     page = f"""<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1f2a30">
   <p style="font-size:13px;color:#56636a;margin:0 0 16px">City Clinic</p>
   <p>{html.escape(greeting)}</p>{paras}{btn}
-  <p style="font-size:12px;color:#85918f">City Clinic care team. Research prototype, not a medical service.
+  <p style="font-size:12px;color:#85918f">City Clinic care team. Sent by Sanjeevan, a research prototype, not a medical service.
   In an emergency, go to the nearest hospital or call 108.</p>
 </div>"""
     return text, page

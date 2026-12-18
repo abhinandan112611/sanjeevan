@@ -97,6 +97,8 @@ app: FastAPI = get_fast_api_app(
     session_db_kwargs=DB_KWARGS or None,
     web=True,
 )
+app.title = "Sanjeevan"
+app.description = "AI care pathway coordinator: clinic, lab, doctor and patient screens on Google ADK and Gemini."
 # ADK's app sends "/" to its dev UI; our login page takes "/" instead.
 app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/"]
 # Everything ADK and FastAPI registered so far (dev UI, agent API, /docs): DEV_MODE + staff only.

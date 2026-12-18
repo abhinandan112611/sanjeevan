@@ -86,7 +86,7 @@ let ME = null;   // the logged-in user: { name, role, role_label, home }
    extra: nodes to show before the name (e.g. the doctor's unread-messages badge). */
 function topbar(active, roleLine, extra) {
   if (active) document.body.dataset.role = active;
-  $("topbar").innerHTML = `<a class="brand" href="/">Care Pathway<small>City Clinic · AI coordinator, research prototype</small></a>
+  $("topbar").innerHTML = `<a class="brand" href="/">Sanjeevan<small>City Clinic · AI care pathway coordinator, research prototype</small></a>
     <div class="userbox" id="userbox"></div>
     ${roleLine ? `<div class="who-am-i"><span class="tag">${ROLE_TAG[active] || ""}</span>${roleLine}</div>` : ""}`;
   return api("/api/auth/me").then(u => {

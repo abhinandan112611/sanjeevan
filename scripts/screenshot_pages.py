@@ -3,7 +3,8 @@
 DEMO DATA ONLY. Needs the server running (uvicorn server.main:app --port 8000) and the
 demo staff accounts (scripts/seed_users.py). It creates two made-up patients if missing:
     shot.patient@example.com   approved, with a case and a message thread
-    shot.pending@example.com   left pending (for the waiting-for-approval page)
+    shot.pending@example.com   left pending (for the waiting-for-approval page; if someone
+                               approves it, the next free shot.pendingN@example.com is used)
 Admitting the first patient runs the coordinator once (a Gemini call) the first time only.
 
     .venv\\Scripts\\python.exe -m pip install playwright
@@ -91,7 +92,21 @@ def main():
 
         # --- demo data
         ensure_patient(browser, base, clinic, PATIENT, approve=True)
-        ensure_patient(browser, base, clinic, PENDING, approve=False)
+        # The pending demo patient must still be pending. If someone approved it at the clinic desk,
+        # use the next free shot.pendingN@example.com instead.
+        pending_emails = {p["email"] for p in clinic.request.get(f"{base}/api/clinic/registrations").json()["requests"]}
+        reg = browser.new_context()
+        for n in range(1, 100):
+            email = PENDING["email"] if n == 1 else PENDING["email"].replace("@", f"{n}@")
+            if email in pending_emails:
+                break                                    # still pending: reuse it
+            r = reg.request.post(f"{base}/api/auth/register",
+                                 data={**PENDING, "email": email, "password": PATIENT_PW, "confirm_password": PATIENT_PW})
+            if r.status == 200:
+                break                                    # new account, starts pending
+            # 409: taken, and approved or rejected by someone: try the next address
+        reg.close()
+        PENDING["email"] = email
         people = clinic.request.get(f"{base}/api/clinic/patients", params={"q": PATIENT["email"]}).json()
         me = next(p for p in people if p["email"] == PATIENT["email"])
         if me["open_cases"]:

@@ -152,7 +152,7 @@ Things to know:
 - Resend's test sender (`onboarding@resend.dev`) **only delivers to your own signup
   email**. Other addresses show *Email not sent (… Resend refused the recipient …)* in the
   case's audit trail; the case itself carries on. To email anyone, verify a domain you own
-  in Resend and set `EMAIL_FROM=Care Pathway <care@yourdomain>`.
+  in Resend and set `EMAIL_FROM=Sanjeevan <care@yourdomain>`.
 - Render's free plan blocks normal mail ports (SMTP), which is why the app uses Resend's
   web API instead.
 - The patient page (`/patient/...`) opens either with the private link from the email
