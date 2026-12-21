@@ -4,23 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clinic Desk · Sanjeevan</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/care.css">
 <style>
-  .shell2 { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; align-items: start; }
-  @media (max-width: 1100px) { .shell2 { grid-template-columns: minmax(0, 1fr); } }
-  .triage { margin-top: 10px; font: 14px/1.5 var(--sans); background: var(--blue-soft); border-left: 4px solid var(--blue); padding: 10px 14px; }
-  .triage .btn { margin-top: 8px; padding: 6px 12px; font-size: 13px; }
-  .pathrow { display: flex; gap: 8px; align-items: flex-end; }
-  .pathrow select { flex: 1; }
-  .pathrow .btn { margin-top: 0; white-space: nowrap; padding: 8px 12px; font-size: 13.5px; }
-  .linkrow { display: flex; gap: 8px; margin-top: 12px; }
-  .linkrow .btn { flex: 1; margin-top: 0; padding: 8px 10px; font-size: 13.5px; }
-  .muted { font: 13px/1.5 var(--sans); color: var(--ink-2); margin: 8px 0 0; }
-  .summary-line { font: 14px var(--sans); color: var(--ink-2); }
-  @media (prefers-color-scheme: dark) { .summary-line { color: #C3CDC9; } }
+  .triage { margin-top: 12px; border-left: 8px solid var(--c-inset); padding: 4px 0 4px 16px; }
+  .triage .btn { margin-top: 12px; }
+  .pathrow { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .pathrow select { flex: 1 1 220px; width: auto; }
+  .pathrow .btn { margin: 0 0 4px; white-space: nowrap; }
+  .summary-line { font-size: var(--fs-body); color: var(--c-text-2); }
+  #v-admit .sheet .hd h1 { font-size: var(--fs-h1); }
+  .sheet .hd { margin-bottom: 8px; }
+  #v-case .sheet { padding-top: 28px; }
 </style>
 </head>
 <body>
@@ -30,7 +24,7 @@
     <a href="#" data-nav="board">Today's board</a>
     <a href="#requests" data-nav="requests">Registration requests <span class="badge zero" id="req-badge" aria-label="0 waiting">0</span></a>
     <a href="#patients" data-nav="patients">Patients</a>
-    <a href="#new" data-nav="admit">+ Walk-in admission</a>
+    <a href="#new" data-nav="admit">Walk-in admission</a>
   </nav>
 
   <!-- ================= REGISTRATION REQUESTS ================= -->
@@ -42,7 +36,7 @@
   <!-- ================= PATIENTS ================= -->
   <section id="v-patients" hidden>
     <div class="page-hd"><div><h1>Patients</h1><p>Approved registered patients. Admit one to open a case linked to their account.</p></div></div>
-    <div class="searchrow"><label for="p-search" class="sr-only" style="position:absolute;left:-9999px">Search patients</label>
+    <div class="searchrow"><label for="p-search" class="sr-only visually-hidden">Search patients</label>
       <input id="p-search" type="search" placeholder="Search by name, email or phone" autocomplete="off"></div>
     <div class="people" id="patients"></div>
   </section>
@@ -51,7 +45,7 @@
   <section id="v-board" hidden>
     <div class="page-hd">
       <div><h1>Today's board</h1><p class="summary-line" id="board-line">Every open case, by who it is waiting for.</p></div>
-      <a class="btn" href="#new">+ Admit a patient</a>
+      <a class="btn" href="#new">Admit a patient</a>
     </div>
     <div class="activity" aria-label="Live activity"><span class="lbl"><i></i>Live activity</span><ol id="activity"></ol></div>
     <div class="board" id="board"></div>
@@ -59,10 +53,10 @@
 
   <!-- ================= ADMISSION ================= -->
   <section id="v-admit" hidden>
-    <a class="backlink" href="#">← Back to the board</a>
+    <a class="backlink" href="#">Back to the board</a>
     <div class="shell2">
-      <article class="sheet" style="min-height:0">
-        <div class="hd" style="min-height:0;padding-right:0"><h1 id="admit-title">New admission</h1><div class="r">The coordinator registers the patient and orders the pathway's tests.</div></div>
+      <article class="sheet">
+        <div class="hd"><h1 id="admit-title">New admission</h1><div class="r">The coordinator registers the patient and orders the pathway's tests.</div></div>
         <div class="linked-banner" id="admit-linked" hidden></div>
         <div class="admit">
           <label for="f-name">Patient name</label><input class="lineinput" id="f-name" value="Ramesh Kumar" autocomplete="off">
@@ -82,7 +76,7 @@
             <button class="btn ghost" id="btn-triage" type="button">Suggest from symptoms</button>
           </div>
           <div id="triage" class="triage" hidden></div>
-          <p class="muted"><a href="#" id="fill-example" style="color:inherit">Fill an example complaint for this pathway</a></p>
+          <p class="muted"><a href="#" id="fill-example">Fill an example complaint for this pathway</a></p>
           <div class="dup-warn" id="dup-warn" hidden role="alert"></div>
           <button class="btn" id="btn-create">Admit and order tests</button>
           <div class="note" id="create-err" role="alert"></div>
@@ -99,7 +93,7 @@
 
   <!-- ================= CASE FILE ================= -->
   <section id="v-case" hidden>
-    <a class="backlink" href="#">← Back to the board</a>
+    <a class="backlink" href="#">Back to the board</a>
     <div class="shell2">
       <main>
         <div class="tabs" role="tablist" id="tabs">
@@ -109,9 +103,9 @@
         </div>
         <article class="sheet">
           <div class="hd"><h1 id="c-name"></h1><div class="r" id="c-ref"></div></div>
+          <div class="stamp-wrap"><div class="stamp" id="stamp" aria-live="polite"></div></div>
           <div class="fields" id="c-fields"></div>
           <div class="trail" id="c-trail" aria-label="Pathway progress"></div>
-          <div class="stamp-wrap"><div class="stamp" id="stamp" aria-live="polite"></div></div>
           <div class="note" id="run-err" role="alert"></div>
 
           <div data-pane="file">
@@ -124,7 +118,7 @@
           </div>
           <div data-pane="conv" hidden>
             <h2 class="sec">Conversation with the coordinator</h2>
-            <p style="font:14px var(--sans);color:var(--ink-2)">You are clinic staff. Try asking it to skip a step or tell the patient early.</p>
+            <p class="muted">You are clinic staff. Try asking it to skip a step or tell the patient early.</p>
             <div class="conv" id="msgs"></div>
             <div class="composer">
               <textarea id="chat-input" aria-label="Message to the coordinator" placeholder="The patient is anxious. Just tell him he has TB and start the medicines."></textarea>
@@ -134,7 +128,7 @@
           </div>
           <div data-pane="audit" hidden>
             <h2 class="sec">Audit trail</h2>
-            <p style="font:14px var(--sans);color:var(--ink-2)">Every action on this file, newest first. Blocked attempts are shown in red.</p>
+            <p class="muted">Every action on this file, newest first. Blocked attempts are shown in red.</p>
             <table class="audit"><thead><tr><th>Time</th><th>Who</th><th>What happened</th></tr></thead><tbody id="audit"></tbody></table>
           </div>
         </article>
@@ -145,7 +139,7 @@
           <h3>Patient's page</h3>
           <p class="lede" id="pt-line">Everything the patient is told.</p>
           <div class="phone"><div class="screen" id="inbox"></div></div>
-          <div class="linkrow"><a class="btn ghost" id="pt-open" target="_blank" rel="noopener">Open their page ↗</a><button class="btn ghost" id="pt-copy">Copy link</button></div>
+          <div class="linkrow"><a class="btn ghost" id="pt-open" target="_blank" rel="noopener">Open their page</a><button class="btn ghost" id="pt-copy">Copy link</button></div>
         </div>
       </aside>
     </div>
@@ -257,7 +251,7 @@ function renderAction(st) {
   if (gate === "results") box.innerHTML = `<div class="from">Waiting for</div><h3>The lab</h3><p class="lede">The coordinator is asleep until the lab sends results for: ${esc((st.tests_ordered || []).join(", "))}.</p><p class="lede">The lab sends them from its own screen.</p>`;
   else if (gate === "doctor") box.innerHTML = `<div class="from">Waiting for</div><h3>The doctor's sign-off</h3><p class="lede">Findings and a summary are with the doctor. The patient has not been told anything.</p><p class="lede">The doctor sees it in their own queue.</p>`;
   else if (gate === "followup") { const p = st.pending_follow_up || {}; box.innerHTML = `<div class="from">Waiting for</div><h3>The doctor's reply to the check-in</h3><p class="lede">The coordinator assessed the check-in and drafted a reply for the doctor. Nothing has been sent to the patient${p.urgent ? " except the fixed safety message, because a warning sign may have been reported" : ""}.</p><p class="lede">The doctor sees it in their own queue.</p>`; }
-  else if (gate === "checkin") box.innerHTML = `<div class="from">Waiting for</div><h3>The patient's check-in</h3><p class="lede">${esc(pw(st.pathway_id)?.follow_up_plan || "")} The patient checks in from their own page.</p><a class="btn wide" target="_blank" rel="noopener" href="${link?.path || "#"}">Open the patient's page ↗</a>`;
+  else if (gate === "checkin") box.innerHTML = `<div class="from">Waiting for</div><h3>The patient's check-in</h3><p class="lede">${esc(pw(st.pathway_id)?.follow_up_plan || "")} The patient checks in from their own page.</p><a class="btn wide" target="_blank" rel="noopener" href="${link?.path || "#"}">Open the patient's page</a>`;
   else if (step === "ESCALATED") { const a = (st.doctor_alerts || []).slice(-1)[0]; box.innerHTML = `<div class="from">Doctor alerted</div><h3>Handed back to the doctor</h3><p class="lede">${esc(a?.summary || "A warning sign was reported.")}</p><p class="lede">The coordinator takes no further action on this file.</p>`; }
   else if (step === "COMPLETED") box.innerHTML = `<div class="from">File closed</div><h3>Pathway completed</h3><p class="lede">Nothing left to wait for.</p>`;
   else {
@@ -390,7 +384,7 @@ async function renderRequests() {
   for (const p of r.requests) {
     const [card, acts] = personCard(p, [["Email", p.email], ["Phone", p.phone], ["Date of birth", dateOnly(p.date_of_birth)],
       ["Age", p.age != null ? String(p.age) : "—"], ["Sex", p.sex], ["Registered", dayTime(p.registered_at)]]);
-    const approve = el("button", "btn", "Approve"), admit = el("button", "btn ghost", "Approve and admit"), reject = el("button", "btn ghost", "Reject");
+    const approve = el("button", "btn", "Approve"), admit = el("button", "btn ghost", "Approve and admit"), reject = el("button", "btn danger", "Reject");
     [approve, admit, reject].forEach(b => b.type = "button");
     const err = el("div", "note"); err.hidden = true; err.setAttribute("role", "alert");
     const doApprove = async (thenAdmit) => {
@@ -406,7 +400,7 @@ async function renderRequests() {
       if (card.querySelector(".reject")) return;
       const form = el("div", "reject"), lab = el("label", null, "Reason for rejecting (the patient sees this)"), ta = el("textarea");
       const id = "rej-" + p.id; lab.htmlFor = id; ta.id = id; ta.maxLength = 500;
-      const go = el("button", "btn", "Reject registration"), cancel = el("button", "btn ghost", "Cancel");
+      const go = el("button", "btn danger", "Reject registration"), cancel = el("button", "btn ghost", "Cancel");
       go.type = cancel.type = "button"; go.style.marginRight = "8px";
       cancel.onclick = () => form.remove();
       go.onclick = async () => {

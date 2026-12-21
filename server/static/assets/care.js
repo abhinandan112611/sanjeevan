@@ -79,16 +79,16 @@ const ICONS = {
   lab: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19a1.5 1.5 0 0 0 1.3 2h13.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/></svg>`,
   patient: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>`,
 };
-const ROLE_TAG = { clinic: "Clinic staff", doctor: "Doctor", lab: "Lab" };
+const ROLE_LABEL = { clinic: "Clinic desk", doctor: "Doctor workspace", lab: "Lab" };
 let ME = null;   // the logged-in user: { name, role, role_label, home }
 /* Top bar: brand, who is logged in, and Log out (drawn by assets/account.js, shared by every
    logged-in page). No links to other roles' screens: each role only sees its own screen.
    extra: nodes to show before the name (e.g. the doctor's unread-messages badge). */
 function topbar(active, roleLine, extra) {
   if (active) document.body.dataset.role = active;
-  $("topbar").innerHTML = `<a class="brand" href="/">Sanjeevan<small>City Clinic · AI care pathway coordinator, research prototype</small></a>
-    <div class="userbox" id="userbox"></div>
-    ${roleLine ? `<div class="who-am-i"><span class="tag">${ROLE_TAG[active] || ""}</span>${roleLine}</div>` : ""}`;
+  $("topbar").innerHTML = `<div class="topbar-bar"><a class="brand" href="/"><span class="logo-mark" aria-hidden="true">S</span><span class="brand-name">Sanjeevan<small>${ROLE_LABEL[active] || ""}</small></span></a>
+    <div class="userbox" id="userbox"></div></div>
+    ${roleLine ? `<p class="who-am-i">${roleLine}</p>` : ""}`;
   return api("/api/auth/me").then(u => {
     ME = u;
     CareAccount.userBox($("userbox"), u, extra);
@@ -102,7 +102,7 @@ function stampHTML(step, busy, sinceTs) {
   if (busy) return ["stamp grey", `<span class="writing"><svg class="pen" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14l1-4 8-8 3 3-8 8z" fill="currentColor"/></svg>Coordinator writing…</span>`];
   const [cls, title, sub] = STAMP[step] || ["grey", step, ""];
   const clock = GATE[step] && sinceTs ? ` <span class="clock" data-since="${sinceTs}">${since((Date.now() - sinceTs) / 1000)}</span>` : "";
-  return ["stamp " + cls, `${esc(title)}<small>${esc(sub)}${clock}</small>`];
+  return ["stamp " + cls, `<span class="stamp-title">${esc(title)}</span><small>${esc(sub)}${clock}</small>`];
 }
 setInterval(() => document.querySelectorAll(".clock[data-since]").forEach(c => { c.textContent = since((Date.now() - +c.dataset.since) / 1000); }), 1000);
 
@@ -121,11 +121,11 @@ function fieldsHTML(st) {
 function labHTML(st, sid) {
   const lab = st.lab_findings || {}, tests = st.tests_ordered || [];
   let html = tests.length ? `<p>Ordered: ${tests.map(esc).join(", ")}.</p>` : `<p class="pending">No tests ordered yet.</p>`;
-  if (st.lab_report_path) html += `<p><a class="filelink" href="/api/cases/${sid}/lab_report" target="_blank" rel="noopener">Open the lab report the lab uploaded ↗</a></p>`;
+  if (st.lab_report_path) html += `<p><a class="filelink" href="/api/cases/${sid}/lab_report" target="_blank" rel="noopener">Open the lab report the lab uploaded</a></p>`;
   if (lab.summary) {
     const tone = ["positive", "abnormal"].includes(lab.result_flag) ? "red" : lab.result_flag === "indeterminate" ? "grey" : "green";
     html += `<div class="typed">${(lab.key_values || []).map(esc).join("\n")}</div><p><span class="flag ${tone}">${esc(lab.result_flag)}</span>${esc(lab.summary)}</p>
-      <p style="font:12.5px var(--sans);color:var(--blue)">Read by the lab agent, ${esc(dayTime(lab.ts))}</p>`;
+      <p class="hint">Read by the lab agent, ${esc(dayTime(lab.ts))}</p>`;
   } else if (tests.length) html += `<p class="pending">Awaiting results from the lab.</p>`;
   return html;
 }
@@ -138,12 +138,12 @@ function imagingHTML(st, sid, big) {
   const label = { high: "high", moderate: "moderate", low: "low", unable_to_assess: "could not assess" }[im.suspicion_level] || im.suspicion_level;
   return `${img}<p>${esc(im.impression)}</p><ul class="findings">${(im.key_findings || []).map(f => `<li>${esc(f)}</li>`).join("")}</ul>
     <p>Suspicion: <span class="flag ${tone}">${esc(label)}</span> Image quality: ${esc(im.image_quality)}</p>
-    <p style="font:12.5px var(--sans);color:var(--blue)">Read by the imaging agent, ${esc(dayTime(im.ts))}</p><div class="clear"></div>`;
+    <p class="hint">Read by the imaging agent, ${esc(dayTime(im.ts))}</p><div class="clear"></div>`;
 }
 function needsImaging(st) { return (pw(st.pathway_id)?.requires_imaging ?? true) || !!st.xray_path; }
 function summaryHTML(st) {
   const s = st.doctor_summary || {};
-  return s.summary ? `<p>${esc(s.summary)}</p><p style="font:14px var(--sans);color:var(--ink-2)">Suggested for the doctor to consider: ${esc(s.suggested_next_step)}</p>`
+  return s.summary ? `<p>${esc(s.summary)}</p><p class="hint">Suggested for the doctor to consider: ${esc(s.suggested_next_step)}</p>`
     : `<p class="pending">Written once the results have been read.</p>`;
 }
 function planHTML(st) {
@@ -158,7 +158,7 @@ function followUpHTML(st) {
     <p style="margin-top:4px"><span class="flag ${(OUTCOME[p.suggested_outcome] || ["grey"])[0]}">AI suggests: ${esc((OUTCOME[p.suggested_outcome] || [, p.suggested_outcome])[1])}</span>${esc(p.summary)}</p></div>` : "";
   const done = fus.slice().reverse().map(f => {
     const [c, t] = OUTCOME[f.outcome] || ["grey", f.outcome];
-    const ai = f.suggested_outcome ? ` <span style="font:12.5px var(--sans);color:var(--ink-2)">(AI suggested ${esc((OUTCOME[f.suggested_outcome] || [, f.suggested_outcome])[1])})</span>` : "";
+    const ai = f.suggested_outcome ? ` <span class="hint">(AI suggested ${esc((OUTCOME[f.suggested_outcome] || [, f.suggested_outcome])[1])})</span>` : "";
     const reply = f.reply ? `<div class="signed" style="margin-top:6px"><p>${esc(f.reply)}</p><div class="sig">Replied — ${esc(f.doctor || "Doctor")}</div></div>` : "";
     return `<div class="fu"><small>${esc(dayTime(f.ts))}</small><q>${esc(f.check_in)}</q><p style="margin-top:4px"><span class="flag ${c}">${esc(t)}</span>${esc(f.summary)}${ai}</p>${reply}</div>`;
   }).join("");
@@ -192,7 +192,7 @@ function inboxHTML(st) {
     ? `<div class="locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Results appear here after your doctor reviews them.</div>` : "";
   return `<div class="notch"></div><div class="sms-from">City Clinic${name ? " → " + esc(name.split(" ")[0]) : ""}</div>` +
     inbox.map(m => { const [k, c] = kindLabel(m); return `<div class="sms ${c}"><span class="k">${k} · ${esc(dayTime(m.ts))}</span>${esc(m.text)}</div>`; }).join("") +
-    (lock || (inbox.length ? "" : `<p style="text-align:center;color:#77817F;font-size:13px;padding-top:30px">No messages yet.</p>`));
+    (lock || (inbox.length ? "" : `<p class="hint">No messages yet.</p>`));
 }
 
 /* A small summary card for lists and the board. */

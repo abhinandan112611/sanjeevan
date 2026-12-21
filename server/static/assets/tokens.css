@@ -1,0 +1,152 @@
+/* =====================================================================
+   Sanjeevan design system: the one place for fonts, colours, type sizes
+   and the pieces every page shares (header bar, buttons, fields, focus).
+   Public-health-service look (in the spirit of the NHS / GOV.UK systems).
+   Imported by care.css (logged-in screens) and auth.css (login, register).
+   ===================================================================== */
+
+/* Source Sans 3, SIL Open Font License 1.1 (fonts/OFL.txt). Self-hosted, works offline. */
+@font-face { font-family: "Source Sans 3"; src: url("fonts/SourceSans3-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Source Sans 3"; src: url("fonts/SourceSans3-Semibold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Source Sans 3"; src: url("fonts/SourceSans3-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  color-scheme: light;
+
+  /* brand and links */
+  --c-blue: #005EB8;            /* header bar, links */
+  --c-blue-dark: #003087;       /* link hover */
+  --c-blue-tint: #E8F1F8;       /* own messages in a thread */
+  --c-header: var(--c-blue);
+  --c-header-text: #FFFFFF;     /* 6.4:1 on #005EB8 */
+  --c-header-text-2: #E8F1F8;   /* role label, 5.6:1 on #005EB8 */
+
+  /* text and surfaces */
+  --c-text: #212B32;
+  --c-text-2: #4C6272;          /* secondary text, 6.2:1 on white, 5.6:1 on #F0F4F5 */
+  --c-page: #F0F4F5;
+  --c-panel: #FFFFFF;
+  --c-border: #D8DDE0;
+  --c-inset: #AEB7BD;           /* inset-text left border */
+  --c-input-border: #212B32;
+
+  /* status */
+  --c-yellow: #FFEB3B;          /* awaiting / needs action, warning callout, focus */
+  --c-red: #D5281B;             /* urgent text, errors, danger buttons */
+  --c-red-dark: #6B140E;
+  --c-green: #007F3B;           /* primary button */
+  --c-green-dark: #00401E;
+  --c-grey-btn: #D8DDE0;
+  --c-grey-btn-hover: #C5CCD0;
+  --c-grey-edge: #6F777B;
+
+  /* tags: background / text */
+  --tag-yellow-bg: #FFEB3B;  --tag-yellow-fg: #212B32;
+  --tag-red-bg: #F6D7D2;     --tag-red-fg: #6B140E;     /* positive / abnormal / escalated */
+  --tag-green-bg: #CCE5D8;   --tag-green-fg: #00401E;   /* normal / done */
+  --tag-amber-bg: #FFE0B2;   --tag-amber-fg: #6B3900;   /* warning / high suspicion */
+  --tag-grey-bg: #E2E6E8;    --tag-grey-fg: #212B32;    /* neutral / not yet known */
+
+  /* focus (keyboard) */
+  --c-focus: #FFEB3B;
+  --c-focus-text: #212B32;
+
+  /* type */
+  --font: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  --fs-body: 17px;
+  --fs-small: 15px;
+  --fs-h1: 40px;
+  --fs-h2: 26px;
+  --fs-h3: 22px;
+  --lh: 1.5;
+
+  /* shape and space */
+  --radius: 4px;
+  --gap: 24px;
+  --pad: 24px;
+  --page-max: 1440px;
+  --page-x: 32px;
+}
+@media (max-width: 640px) {
+  :root { --fs-h1: 32px; --fs-h2: 24px; --fs-h3: 20px; --gap: 16px; --pad: 16px; --page-x: 16px; }
+}
+
+/* ---------------- base ---------------- */
+* { box-sizing: border-box; }
+html { background: var(--c-page); -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--c-page); color: var(--c-text); font: 400 var(--fs-body)/var(--lh) var(--font);
+  -webkit-font-smoothing: antialiased; overflow-wrap: break-word; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+h1, h2, h3 { color: var(--c-text); }
+img { max-width: 100%; }
+
+a { color: var(--c-blue); text-decoration: underline; text-underline-offset: .1em; text-decoration-thickness: 1px; }
+a:visited { color: var(--c-blue); }
+a:hover { color: var(--c-blue-dark); text-decoration-thickness: 3px; }
+a:active { color: var(--c-text); }
+
+/* ---------------- focus: yellow with a thick dark underline, everywhere ---------------- */
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--c-focus); outline-offset: 0; box-shadow: 0 0 0 3px var(--c-focus), 0 7px 0 0 var(--c-focus-text); }
+a:focus-visible { outline: 3px solid transparent; background-color: var(--c-focus); color: var(--c-focus-text);
+  box-shadow: 0 -2px var(--c-focus), 0 4px var(--c-focus-text); text-decoration: none; }
+input:focus-visible, select:focus-visible, textarea:focus-visible,
+input:focus, select:focus, textarea:focus { outline: 4px solid var(--c-focus); outline-offset: 0; box-shadow: inset 0 0 0 2px var(--c-input-border); }
+
+/* ---------------- header bar (every page) ---------------- */
+.site-header, .topbar-bar { background: var(--c-header); color: var(--c-header-text); }
+.topbar-bar { min-height: 72px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px;
+  padding: 12px max(var(--page-x), calc((100% - var(--page-max)) / 2 + var(--page-x))); }
+.brand { display: inline-flex; align-items: center; gap: 12px; color: var(--c-header-text); text-decoration: none; min-width: 0; }
+.brand:visited, .brand:hover { color: var(--c-header-text); text-decoration: none; }
+.brand:hover .brand-name { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .15em; }
+.logo-mark { width: 36px; height: 36px; flex: none; background: #FFFFFF; color: var(--c-blue); display: grid; place-items: center;
+  font: 700 24px/1 var(--font); }
+.brand-name { font: 700 24px/1.2 var(--font); color: var(--c-header-text); display: inline-flex; align-items: baseline; gap: 6px 16px; flex-wrap: wrap; }
+.brand-name small, .brand-role { font: 400 var(--fs-body)/1.3 var(--font); color: var(--c-header-text-2); }
+@media (max-width: 640px) { .topbar-bar { min-height: 64px; } .brand-name { font-size: 22px; } .logo-mark { width: 32px; height: 32px; font-size: 21px; } }
+
+/* ---------------- buttons ----------------
+   Primary green with a darker bottom edge; secondary grey; danger red.
+   .btn is used on the logged-in screens, .auth-submit on login and register. */
+.btn, .auth-submit {
+  display: inline-flex; justify-content: center; align-items: center; gap: 8px; cursor: pointer;
+  font: 700 18px/1.2 var(--font); padding: 12px 18px; margin: 16px 0 4px; border: 2px solid transparent; border-radius: var(--radius);
+  background: var(--c-green); color: #FFFFFF; box-shadow: 0 4px 0 var(--c-green-dark); text-decoration: none; text-align: center;
+  position: relative; }
+.btn:visited, .auth-submit:visited { color: #FFFFFF; }
+.btn:hover, .auth-submit:hover { background: #00662F; color: #FFFFFF; text-decoration: none; }
+.btn:active, .auth-submit:active { top: 2px; box-shadow: 0 2px 0 var(--c-green-dark); }
+.btn.ghost { background: var(--c-grey-btn); color: var(--c-text); box-shadow: 0 4px 0 var(--c-grey-edge); }
+.btn.ghost:visited { color: var(--c-text); }
+.btn.ghost:hover { background: var(--c-grey-btn-hover); color: var(--c-text); }
+.btn.ghost:active { box-shadow: 0 2px 0 var(--c-grey-edge); }
+.btn.danger { background: var(--c-red); color: #FFFFFF; box-shadow: 0 4px 0 var(--c-red-dark); }
+.btn.danger:hover { background: #AA2016; }
+.btn.danger:active { box-shadow: 0 2px 0 var(--c-red-dark); }
+.btn:focus-visible, .auth-submit:focus-visible, .btn.ghost:focus-visible, .btn.danger:focus-visible {
+  outline: 4px solid transparent; background: var(--c-focus); color: var(--c-focus-text); box-shadow: 0 4px 0 var(--c-focus-text); }
+/* disabled: grey, text still readable (#4C6272 on #D8DDE0, 4.7:1), so a countdown like "Wait 2:05" can be read */
+.btn:disabled, .btn.ghost:disabled, .btn.danger:disabled, .auth-submit:disabled,
+.btn:disabled:hover, .btn.ghost:disabled:hover, .btn.danger:disabled:hover, .auth-submit:disabled:hover {
+  background: var(--c-grey-btn); color: var(--c-text-2); box-shadow: 0 4px 0 var(--c-inset); cursor: not-allowed; top: 0; }
+
+/* ---------------- form fields ---------------- */
+label { display: block; font: 700 var(--fs-body)/1.4 var(--font); color: var(--c-text); margin: 20px 0 6px; }
+input, select, textarea { width: 100%; min-height: 44px; border: 2px solid var(--c-input-border); border-radius: 0; background: #FFFFFF;
+  color: var(--c-text); padding: 8px 10px; font: 400 var(--fs-body)/1.4 var(--font); }
+input[type="radio"], input[type="checkbox"] { width: auto; min-height: 0; }
+input[type="file"] { border: 0; padding: 4px 0; min-height: 0; background: transparent; }
+input[type="file"]:focus { box-shadow: none; }
+input[readonly] { background: var(--c-page); border-color: var(--c-inset); }
+textarea { min-height: 96px; resize: vertical; line-height: 1.5; }
+::placeholder { color: var(--c-text-2); opacity: 1; }
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--c-red); }
+
+/* ---------------- shared building blocks ---------------- */
+.panel { background: var(--c-panel); padding: var(--pad); }
+.inset-text { border-left: 8px solid var(--c-inset); padding: 4px 0 4px 16px; margin: 16px 0; }
+.callout { border-left: 6px solid var(--c-yellow); padding: 2px 0 2px 14px; margin: 16px 0; }
+.callout > strong:first-child, .callout > b:first-child { display: block; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; white-space: nowrap; }

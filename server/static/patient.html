@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your Care Page · City Clinic · Sanjeevan</title>
 <meta name="robots" content="noindex">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/care.css">
+<link rel="stylesheet" href="/assets/patient-classic.css">
 </head>
 <body class="patient">
 <main class="pt">
@@ -139,12 +137,12 @@ async function load() {
     const [kind, c, icon] = KIND[m.kind] || ["Message", "", "✉️"];
     const k = m.kind === "doctor_reply" && m.from ? `Reply from ${esc(m.from)}` : kind;
     return `<div class="bubble ${c}"><span class="ic" aria-hidden="true">${icon}</span><div><span class="k">${k} · ${esc(when(m.ts))}</span>${esc(m.text)}</div></div>`;
-  }).join("") + locked || `<p style="color:#85918F">No messages yet.</p>`;
+  }).join("") + locked || `<p style="color:#56636A">No messages yet.</p>`;
   $("checkin").hidden = !v.can_check_in;
   $("login-to-message").hidden = !(token && !me);
   if (v.can_check_in && !examplesShown) {
     examplesShown = true;
-    $("examples").innerHTML = `<span style="font-size:12px;color:#85918F;align-self:center">Demo examples:</span>` +
+    $("examples").innerHTML = `<span style="font-size:12px;color:#56636A;align-self:center">Demo examples:</span>` +
       Object.entries(v.check_in_examples || {}).map(([k, t]) => `<button type="button" data-t="${esc(t)}">${esc(LABELS[k] || k)}</button>`).join("");
     $("examples").querySelectorAll("button").forEach(b => b.onclick = () => { $("ci-text").value = b.dataset.t; });
   }

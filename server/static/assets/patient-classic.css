@@ -1,0 +1,222 @@
+/* =====================================================================
+   Patient pages only (patient_home.html, patient.html, patient_pending.html):
+   the look from before the UI restyle (commit 3e88f25, old care.css).
+   Loaded after care.css; every rule is scoped to body.patient, so the clinic,
+   doctor and lab screens keep the new design. Rules marked "undo" cancel the
+   new shared styles from tokens.css / care.css on these pages.
+   Contrast fixes against the old look: #85918F grey (3.4:1) is now #56636A (5.9:1).
+   ===================================================================== */
+
+/* IBM Plex, SIL Open Font License 1.1 (fonts/IBMPlex-LICENSE.txt). Self-hosted, works offline. */
+@font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("fonts/IBMPlexSans-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Serif"; src: url("fonts/IBMPlexSerif-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Serif"; src: url("fonts/IBMPlexSerif-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Serif"; src: url("fonts/IBMPlexSerif-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+/* ---------------- old colours and fonts ---------------- */
+body.patient {
+  --desk: #C9D3CF; --desk-2: #BAC6C1; --paper: #FFFFFF; --paper-2: #F7F9F8; --tab: #E4EAE7;
+  --ink: #1F2A30; --ink-2: #56636A; --ink-3: #56636A; --rule: #CAD2CF; --rule-2: #E4E9E7;
+  --blue: #2747A8; --red: #B4302A; --amber: #9A5A07; --green: #22704C;
+  --blue-soft: #E8EDFA; --red-soft: #FBE7E4; --amber-soft: #FBF0DF; --green-soft: #E2F2E9;
+  --btn: #1F2A30; --on-btn: #FFFFFF;
+  --serif: "IBM Plex Serif", "Bitstream Charter", Charter, Georgia, serif;
+  --sans: "IBM Plex Sans", Inter, "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "Liberation Mono", Consolas, monospace;
+  --lift: 0 2px 0 rgba(60, 80, 72, .25), 0 22px 40px -32px rgba(30, 45, 40, .7);
+}
+@media (prefers-color-scheme: dark) {
+  body.patient { --paper: #EEF0EC; --paper-2: #E5E8E3; --tab: #2C3834; --ink: #1C262B; --ink-2: #4F5B61; --ink-3: #4F5B61;
+    --rule: #BEC6C2; --rule-2: #D6DCD9; --lift: 0 2px 0 rgba(0,0,0,.4), 0 24px 44px -30px rgba(0,0,0,.9); }
+}
+
+/* ---------------- page ---------------- */
+html:has(body.patient) { background: #EEF2F0; }
+@media (prefers-color-scheme: dark) { html:has(body.patient) { background: #121A18; } }
+body.patient { margin: 0; color: #1C262B; font: 400 16px/1.6 var(--sans); min-height: 100vh;
+  background: linear-gradient(180deg, #DDEBE4 0, #EEF2F0 260px);
+  -webkit-font-smoothing: auto; overflow-wrap: normal; }                                   /* undo */
+body.patient :is(h1, h2, h3) { color: inherit; }                                         /* undo */
+
+/* undo the new link and focus styles; back to the browser's links and the old blue focus ring */
+body.patient a, body.patient a:visited, body.patient a:hover, body.patient a:active {
+  color: revert; text-decoration: revert; text-underline-offset: revert; text-decoration-thickness: revert; }
+body.patient :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; box-shadow: none; }
+body.patient a:focus-visible { background-color: transparent; box-shadow: none; color: revert; text-decoration: revert; }
+body.patient :is(input, select, textarea):focus { outline: none; box-shadow: none; }
+body.patient :is(input, select, textarea):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+body.patient ::placeholder { color: #56636A; opacity: 1; }                       /* 5.9:1 on #F7F9F8 */
+@media (prefers-color-scheme: dark) { body.patient ::placeholder { color: #A5B0AC; } }
+
+/* ---------------- shared pieces as they were ---------------- */
+body.patient .note { font: 14px/1.5 var(--sans); background: var(--red-soft); color: var(--ink); border: 0; border-left: 4px solid var(--red);
+  padding: 10px 14px; margin: 14px 0 0; font-weight: 400; }
+body.patient .note:empty { display: none; }
+body.patient label { display: block; font: 400 13px var(--sans); color: var(--ink-2); margin: 12px 0 4px; }
+body.patient :is(input, select, textarea) { width: 100%; min-height: 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--paper-2);
+  padding: 8px 10px; font: 400 15px var(--sans); color: inherit; }
+body.patient textarea { min-height: 74px; resize: vertical; line-height: 1.45; }
+
+body.patient .btn { display: inline-flex; justify-content: center; align-items: center; gap: 8px; cursor: pointer; position: static; top: auto;
+  border: 1.5px solid var(--btn); background: var(--btn); color: var(--on-btn); box-shadow: none; text-decoration: none;
+  font: 600 14.5px var(--sans); padding: 10px 18px; border-radius: 6px; margin: 14px 0 0; opacity: 1; }
+body.patient .btn:hover, body.patient .btn:active { background: var(--btn); color: var(--on-btn); top: auto; }   /* undo */
+body.patient .btn:focus-visible { background: var(--btn); color: var(--on-btn); outline: 3px solid var(--blue); outline-offset: 2px; }
+body.patient .btn:disabled, body.patient .btn:disabled:hover { opacity: .4; cursor: not-allowed; background: var(--btn); color: var(--on-btn); border-color: var(--btn); }
+body.patient .btn.small { padding: 5px 12px; font-size: 13px; }
+
+body.patient .okay { font: 14px/1.5 var(--sans); background: var(--green-soft); border-left: 4px solid var(--green); padding: 10px 14px; margin: 14px 0 0; }
+body.patient .okay:empty { display: none; }
+body.patient .okay.tick { display: flex; align-items: center; gap: 10px; }
+body.patient .okay.tick svg { display: block; width: 26px; height: 26px; flex: none; color: var(--green); }
+body.patient .okay.tick svg path { stroke-dasharray: 30; stroke-dashoffset: 30; animation: pc-draw .6s .1s ease-out forwards; }
+body.patient .okay.tick svg circle { stroke-dasharray: 76; stroke-dashoffset: 76; animation: pc-draw .5s ease-out forwards; }
+@keyframes pc-draw { to { stroke-dashoffset: 0; } }
+
+/* ---------------- patient page ---------------- */
+body.patient .pt { max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
+body.patient .pt-top { display: flex; align-items: center; gap: 10px; font: 700 17px var(--serif); margin-bottom: 18px; flex-wrap: wrap; row-gap: 10px; }
+body.patient .pt-top .logo { width: 34px; height: 34px; border-radius: 9px; background: #1F2A30; color: #fff; display: grid; place-items: center; }
+body.patient .pt-top small { display: block; font: 400 12.5px var(--sans); color: #56636A; }
+body.patient .pt h1 { font: 700 26px/1.2 var(--serif); margin: 0 0 4px; }
+body.patient .pt .plan { font-size: 14px; color: #56636A; margin: 0 0 16px; }
+body.patient .pt-card { display: block; background: #fff; color: inherit; border-radius: 18px; padding: 16px 18px; margin-bottom: 14px;
+  box-shadow: 0 1px 0 rgba(0,0,0,.06), 0 10px 30px -22px rgba(0,0,0,.5); }
+body.patient .pt-card h2 { font: 600 13px var(--sans); color: #56636A; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; text-decoration: none; }
+body.patient .pt-card label { margin: 12px 0 4px; }
+body.patient .pt-status { font: 17px/1.45 var(--serif); margin: revert; }
+body.patient .pt-now { display: flex; align-items: center; gap: 16px; }
+body.patient .ring { display: block; position: relative; width: 76px; height: 76px; flex: none; --rc: #2747A8; }
+body.patient .ring.done { --rc: #22704C; } body.patient .ring.alert { --rc: #B4302A; }
+body.patient .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+body.patient .ring circle { fill: none; stroke-width: 4.5; stroke-linecap: round; }
+body.patient .ring .track { stroke: #E3E8E6; }
+body.patient .ring .bar { stroke: var(--rc); transition: stroke-dasharray .8s ease; }
+body.patient .ring span { position: absolute; inset: 0; display: grid; place-items: center; font: 700 15px var(--sans); color: var(--rc); }
+body.patient .pt-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+body.patient .pt-steps div { font: 600 11.5px/1.3 var(--sans); color: #56636A; background: none; box-shadow: none; padding: 6px 0 0; border-top: 4px solid #DCE2DF; }
+body.patient .pt-steps div.done { color: #22704C; border-color: #22704C; }
+body.patient .pt-steps div.now { color: #1F2A30; border-color: #2747A8; }
+body.patient .pt-steps div.alert { color: #B4302A; border-color: #B4302A; }
+body.patient .bubble { display: flex; gap: 10px; align-items: flex-start; background: #EEF1F0; border: 0; border-radius: 14px; padding: 10px 13px;
+  font-size: 15px; line-height: 1.5; margin-bottom: 10px; }
+body.patient .bubble .ic { display: inline; font-size: 18px; line-height: 1.3; flex: none; }
+body.patient .bubble .k { display: block; font-size: 12px; color: #56636A; margin-bottom: 2px; }
+body.patient .bubble.ok { background: #E2F2E9; } body.patient .bubble.alert { background: #FBE7E4; }
+body.patient .pt textarea { width: 100%; min-height: 96px; border: 1.5px solid #CAD2CF; border-radius: 10px; padding: 10px 12px; font: 15px/1.5 var(--sans); background: #F7F9F8; }
+body.patient .pt .btn { width: 100%; margin-top: 10px; padding: 12px; font-size: 15.5px; border-radius: 10px; box-shadow: 0 6px 16px -8px rgba(31, 42, 48, .6); }
+body.patient .pt .examples { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+body.patient .pt .examples button { font: 600 12.5px var(--sans); color: inherit; border: 1px solid #CAD2CF; background: #fff; border-radius: 999px; padding: 4px 11px;
+  margin: 0; box-shadow: none; cursor: pointer; }
+body.patient .pt .examples button:hover { background: #fff; }
+body.patient .pt .sos { font-size: 13px; color: #56636A; line-height: 1.5; margin: 18px 0 0; padding: 0; border: 0; text-align: center; }
+body.patient .pt .sos strong { color: #B4302A; }
+body.patient .pt-locked { font-size: 14px; color: #56636A; background: none; border: 1.5px dashed #CDD3D1; border-radius: 12px; padding: 14px; text-align: center; }
+body.patient .pt .cardmeta { font: 13.5px var(--sans); color: #56636A; margin: 6px 0 0; }
+body.patient .casecard, body.patient .casecard:visited, body.patient .casecard:hover, body.patient .casecard:active,
+body.patient .casecard:focus-visible { display: block; text-decoration: none; color: inherit; }
+body.patient .casecard h2, body.patient .casecard:focus-visible h2 { color: #56636A; text-decoration: none; }
+body.patient .casecard:hover h2 { color: #56636A; text-decoration: underline; }
+body.patient .casecard:focus-visible { box-shadow: 0 1px 0 rgba(0,0,0,.06), 0 10px 30px -22px rgba(0,0,0,.5); }
+body.patient .casecard:focus-visible .cardmeta { color: #56636A; }
+
+/* ---------------- top bar: who is logged in, Log out ---------------- */
+body.patient .pt-user { display: flex; align-items: center; gap: 10px; margin-left: auto; font: 14px var(--sans); }
+body.patient .userbox { --tb-ink: #1F2A30; --tb-ink-2: #3F4C52; --tb-rule: #7D8A86; --tb-btn-bg: rgba(255, 255, 255, .55); --tb-focus: #2747A8;
+  margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap;
+  font: 14px var(--sans); color: var(--tb-ink); min-width: 0; }
+@media (prefers-color-scheme: dark) {
+  body.patient .userbox { --tb-ink: #EEF0EC; --tb-ink-2: #C3CDC9; --tb-rule: #7F8C88; --tb-btn-bg: rgba(255, 255, 255, .06); --tb-focus: #8FA8F0; }
+}
+body.patient .userbox .who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+body.patient .userbox .uname { font-weight: 600; color: var(--tb-ink); overflow-wrap: anywhere; }
+body.patient .userbox .urole { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;          /* undo hidden */
+  font: 700 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--tb-ink-2);
+  border: 1px solid var(--tb-rule); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+/* Log out: text/border #1F2A30 on #DDEBE4, 11:1; dark mode #EEF0EC on #17241F, 14:1. */
+body.patient .logout-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  padding: 6px 14px; border-radius: 6px; border: 1px solid var(--tb-ink); background: var(--tb-btn-bg);
+  color: var(--tb-ink); font: 500 14px/1.2 var(--sans); white-space: nowrap; margin: 0; box-shadow: none; }
+body.patient .logout-btn:hover { background: var(--tb-ink); color: #EEF2F0; }
+@media (prefers-color-scheme: dark) { body.patient .logout-btn:hover { color: #121A18; } }
+body.patient .logout-btn:focus-visible { outline: 3px solid var(--tb-focus); outline-offset: 2px; background: var(--tb-btn-bg); color: var(--tb-ink);
+  border-color: var(--tb-ink); box-shadow: none; }
+body.patient .tb-link, body.patient .tb-link:visited, body.patient .tb-link:hover, body.patient .tb-link:active {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--tb-ink); font: 600 14px var(--sans);
+  text-decoration: none; padding: 4px 6px; border-radius: 6px; }
+body.patient .tb-link:hover { text-decoration: underline; }
+body.patient .tb-link:focus-visible { outline: 3px solid var(--tb-focus); outline-offset: 2px; background: transparent; color: var(--tb-ink);
+  box-shadow: none; text-decoration: none; }
+body.patient .badge { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #B4302A; color: #fff;
+  font: 700 12.5px/1.5 var(--sans); text-align: center; box-shadow: none; }
+body.patient .badge.zero { background: transparent; color: inherit; border: 1px solid currentColor; opacity: .75; }
+
+/* ---------------- message thread ---------------- */
+body.patient .thread { display: flex; flex-direction: column; gap: 10px; max-height: 440px; overflow-y: auto; padding: 4px 2px 6px; }
+body.patient .thread-empty { color: #6C7674; font: 14px var(--sans); margin: 4px 0; }
+body.patient .tmsg { max-width: 86%; align-self: flex-start; background: #EEF1F0; color: #1C262B; border: 0; border-radius: 14px 14px 14px 4px;
+  padding: 9px 12px; font: 15px/1.5 var(--sans); }
+body.patient .tmsg.doctor { background: #E2F2E9; }
+body.patient .tmsg.care_team { background: #F1F1EA; border: 1px dashed #C9CDBF; border-radius: 14px 14px 14px 4px; }
+body.patient .tmsg.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: #E8EDFA; }
+body.patient .tmeta { display: block; font: 12.5px var(--sans); color: #56636A; margin-bottom: 2px; }
+body.patient .tmeta b { font-weight: 600; color: #36434A; }
+body.patient .tbody { white-space: pre-wrap; overflow-wrap: anywhere; }
+body.patient .thread-note { font: 13.5px/1.45 var(--sans); background: #FBF0DF; color: #5B3A07; border: 0; border-left: 4px solid #9A5A07;
+  padding: 8px 12px; margin: 12px 0 8px; border-radius: 4px; }
+body.patient .thread-compose textarea { width: 100%; min-height: 84px; }
+body.patient .thread-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+body.patient .thread-foot .count { display: inline; font: 12.5px var(--sans); color: #56636A; background: none; padding: 0; margin: 0; white-space: normal; }
+body.patient .thread-foot .count.over { color: #B4302A; font-weight: 700; }
+body.patient .thread-foot .btn { width: auto !important; margin-top: 0 !important; padding: 9px 20px !important; }
+body.patient .thread-closed { font: 14px var(--sans); background: #EEF1F0; color: #36434A; border: 0; border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+
+/* ---------------- waiting for approval ---------------- */
+body.patient .waitcard { text-align: center; padding: 28px 22px; }
+body.patient .waitcard .icon { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 12px;
+  background: #FBF0DF; color: #9A5A07; font-size: 26px; }
+body.patient .waitcard.rejected .icon { background: #FBE7E4; color: #B4302A; }
+body.patient .waitcard h1 { font: 700 24px/1.25 var(--serif); margin: 0 0 8px; }
+body.patient .waitcard p { font: 15.5px/1.55 var(--sans); margin: 0 0 8px; }
+body.patient .waitcard p.subtle { font-size: 14px; color: #56636A; }
+body.patient .waitcard .reason { background: #FBE7E4; color: #5E1A16; border: 0; border-radius: 8px; padding: 10px 12px; text-align: left; margin: 12px 0; }
+
+/* ---------------- dark mode, as before ---------------- */
+@media (prefers-color-scheme: dark) {
+  body.patient { background: linear-gradient(180deg, #17241F 0, #121A18 260px); color: #E7ECEA; }
+  body.patient .pt-top small, body.patient .pt .plan, body.patient .pt .sos { color: #A5B0AC; }
+  body.patient .pt-card { background: #1D2725; box-shadow: none; }
+  body.patient .pt-card h2, body.patient .casecard h2, body.patient .casecard:hover h2 { color: #A5B0AC; }
+  body.patient .bubble { background: #26322F; } body.patient .bubble .k { color: #A5B0AC; }
+  body.patient .bubble.ok { background: #1E3A2C; } body.patient .bubble.alert { background: #47211E; }
+  body.patient .pt textarea { background: #26322F; border-color: #3A4743; color: #E7ECEA; }
+  body.patient .pt .examples button { background: #26322F; border-color: #3A4743; color: #E7ECEA; }
+  body.patient .pt .btn, body.patient .pt .btn:hover, body.patient .pt .btn:focus-visible,
+  body.patient .pt .btn:disabled { background: #E7ECEA; color: #121A18; border-color: #E7ECEA; }
+  body.patient .pt-top .logo { background: #E7ECEA; color: #121A18; }
+  body.patient .pt-steps div { border-color: #3A4743; color: #8E9995; }
+  body.patient .pt-steps div.done { color: #6CC79A; border-color: #6CC79A; }
+  body.patient .pt-steps div.now { color: #E7ECEA; border-color: #8FA8F0; }
+  body.patient .pt-steps div.alert { color: #F08A82; border-color: #F08A82; }
+  body.patient .ring .track { stroke: #2C3834; }
+  body.patient .ring { --rc: #8FA8F0; } body.patient .ring.done { --rc: #6CC79A; } body.patient .ring.alert { --rc: #F08A82; }
+  body.patient .pt-locked { border-color: #3A4743; color: #A5B0AC; }
+  body.patient .pt .sos strong { color: #F08A82; }
+  body.patient .pt .cardmeta, body.patient .casecard:focus-visible .cardmeta { color: #A5B0AC; }
+  body.patient .tmsg { background: #26322F; color: #E7ECEA; }
+  body.patient .tmsg.doctor { background: #1E3A2C; }
+  body.patient .tmsg.care_team { background: #222B29; border-color: #3A4743; }
+  body.patient .tmsg.mine { background: #24305A; }
+  body.patient .tmeta, body.patient .thread-foot .count, body.patient .thread-empty { color: #A5B0AC; }
+  body.patient .tmeta b { color: #DDE5E1; }
+  body.patient .thread-closed { background: #26322F; color: #DDE5E1; }
+  body.patient .waitcard p.subtle { color: #A5B0AC; }
+  body.patient .waitcard .reason { background: #47211E; color: #FDE3DF; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.patient .okay.tick svg path, body.patient .okay.tick svg circle { animation: none; stroke-dashoffset: 0; }
+}

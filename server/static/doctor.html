@@ -4,24 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Doctor's Queue · Sanjeevan</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/care.css">
 <style>
-  .sheet { min-height: 600px; }
-  @media (min-width: 901px) { .hd { padding-right: 330px; } }   /* room for the stamp; on phones it sits below */
-  .ai-box { background: var(--blue-soft); border-left: 4px solid var(--blue); padding: 12px 16px; margin-top: 6px; }
-  .ai-box p { margin: 0 0 6px; }
-  .alertbox { background: var(--red-soft); border-left: 4px solid var(--red); padding: 12px 16px; font: 15px/1.5 var(--sans); margin-top: 18px; }
-  .docname { max-width: 260px; }
-  .checkin-q { font: italic 17px/1.5 var(--serif); background: #fff; border-left: 4px solid var(--rule); padding: 10px 14px; margin: 8px 0 0; }
-  .outcomes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-  .outcomes label { flex: 1 1 170px; display: flex; gap: 8px; align-items: flex-start; font: 14px/1.35 var(--sans); background: #fff;
-    border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; cursor: pointer; margin: 0; }
-  .outcomes label:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-  .outcomes input { margin-top: 2px; }
-  .outcomes small { display: block; color: var(--ink-2); font-size: 12.5px; }
+  /* doctor screen: queue | case | decision column (as in design/mockup-doctor.png) */
+  #sheet { background: none; padding: 0; }
+  #case .hd h1 { margin-bottom: 4px; }
+  .case-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: start; }
+  @media (min-width: 1180px) { .case-grid { grid-template-columns: minmax(0, 1fr) 320px; } }
+  .case-side > .decision, .case-side .flow-panel { margin-top: 0; }
+  .case-main > .panel + .panel, .case-side > :not([hidden]) ~ :not([hidden]) { margin-top: var(--gap); }
+  .case-main h2.sec { margin: 32px 0 12px; }
+  .case-main > .panel:first-child { padding-top: 8px; padding-bottom: 8px; }
+  .case-main .panel > p:last-child, .case-main .panel > div > p:last-child { margin-bottom: 0; }
+  .panel-title { font: 700 var(--fs-h3)/1.3 var(--font); margin: 0 0 12px; }
+  .case-side .xray, .case-side .xray.big { float: none; width: 100%; max-height: 280px; margin: 0 0 12px; }
+  .case-side #flow:empty, .case-side .okay:empty { display: none; }
+  .inset-heading { font: 700 var(--fs-small)/1.4 var(--font); color: var(--c-text-2); margin: 0 0 4px; }
+  .inset-text p { margin: 0 0 8px; }
+  .inset-text p:last-child { margin-bottom: 0; }
+  .alertbox { border-left: 6px solid var(--c-red); background: var(--c-panel); padding: 12px 16px; margin-top: var(--gap); }
+  .alertbox strong:first-child { color: var(--c-red); }
+  .label-hint { display: block; font-weight: 400; font-size: var(--fs-small); color: var(--c-text-2); }
+  .docname { max-width: 100%; }
+  .checkin-q { background: var(--c-page); border-left: 4px solid var(--c-border); padding: 10px 14px; margin: 0; }
+  .outcomes { display: flex; flex-direction: column; gap: 8px; }
+  .outcomes label { display: flex; gap: 12px; align-items: flex-start; font: 400 var(--fs-body)/1.4 var(--font); background: var(--c-panel);
+    border: 2px solid var(--c-border); padding: 10px 12px; cursor: pointer; margin: 0; }
+  .outcomes label:has(input:checked) { border-color: var(--c-text); }
+  .outcomes label:has(input:focus-visible) { outline: 4px solid var(--c-focus); }
+  .outcomes input { margin-top: 5px; width: 18px; height: 18px; flex: none; accent-color: var(--c-text); }
+  .outcomes small { display: block; color: var(--c-text-2); font-size: var(--fs-small); }
+  .decision .callout { margin: 12px 0 0; }
+  .decision textarea { min-height: 110px; }
 </style>
 </head>
 <body>
@@ -40,65 +54,73 @@
       <section id="nothing" class="empty-sheet"><h1>No case open</h1><p>Pick a case from your queue.</p></section>
       <section id="case" hidden>
         <div class="hd"><h1 id="c-name"></h1><div class="r" id="c-ref"></div></div>
-        <div class="fields" id="c-fields"></div>
-        <div class="trail" id="c-trail"></div>
         <div class="stamp-wrap"><div class="stamp" id="stamp" aria-live="polite"></div></div>
-        <div id="c-alert"></div>
-        <h2 class="sec">Presenting complaint</h2><p id="c-complaint"></p>
-        <h2 class="sec">Coordinator's summary <span class="by">AI-prepared, check against the findings below</span></h2><div class="ai-box" id="c-summary"></div>
-        <h2 class="sec">Investigations</h2><div id="c-lab"></div>
-        <div id="imaging-block"><h2 class="sec">Imaging</h2><div id="c-img"></div></div>
-        <h2 class="sec">Plan</h2><div id="c-plan"></div>
-        <div id="followup-block"><h2 class="sec">Follow-up</h2><div id="c-followup"></div></div>
-        <div id="msgs-block">
-          <h2 class="sec">Messages with the patient <span class="by">no AI: only you and the patient write here</span></h2>
-          <div class="thread" id="thread" aria-live="polite"></div>
-          <div id="compose" class="thread-compose">
-            <label for="t-text">Reply to the patient <span style="font-weight:400;color:var(--ink-2)">(signed with your name; the patient is emailed a notice, never the text)</span></label>
-            <textarea id="t-text"></textarea>
-            <div class="thread-foot"><span class="count" id="t-count" aria-live="polite"></span><button class="btn" id="t-send" type="button">Send reply</button></div>
-            <div class="note" id="t-err" role="alert"></div>
+        <div class="case-grid">
+          <div class="case-main">
+            <div class="panel"><div class="fields" id="c-fields"></div></div>
+            <div class="trail" id="c-trail"></div>
+            <div id="c-alert"></div>
+            <h2 class="sec">Presenting complaint</h2><div class="panel"><p id="c-complaint"></p></div>
+            <h2 class="sec">Coordinator's summary</h2>
+            <div class="inset-text"><p class="inset-heading">AI-prepared, check against the findings below</p><div id="c-summary"></div></div>
+            <h2 class="sec">Investigations</h2><div class="panel" id="c-lab"></div>
+            <h2 class="sec">Plan</h2><div class="panel" id="c-plan"></div>
+            <div id="followup-block"><h2 class="sec">Follow-up</h2><div class="panel" id="c-followup"></div></div>
+            <div id="msgs-block">
+              <h2 class="sec">Messages with the patient <span class="by">no AI: only you and the patient write here</span></h2>
+              <div class="panel">
+                <div class="thread" id="thread" aria-live="polite"></div>
+                <div id="compose" class="thread-compose">
+                  <label for="t-text">Reply to the patient <span class="label-hint">Signed with your name. The patient is emailed a notice, never the text.</span></label>
+                  <textarea id="t-text"></textarea>
+                  <div class="thread-foot"><span class="count" id="t-count" aria-live="polite"></span><button class="btn" id="t-send" type="button">Send reply</button></div>
+                  <div class="note" id="t-err" role="alert"></div>
+                </div>
+                <p class="thread-closed" id="t-closed" hidden></p>
+              </div>
+            </div>
           </div>
-          <p class="thread-closed" id="t-closed" hidden></p>
-        </div>
 
-        <section class="decision" id="decision" hidden>
-          <h2>Your decision</h2>
-          <p style="font:14px/1.5 var(--sans);color:var(--ink-2);margin:0">The coordinator passes on only what you write here. Once you approve, the patient is told (and emailed) in your words.</p>
-          <label for="d-notes">Plan for the patient</label>
-          <textarea id="d-notes" style="min-height:110px"></textarea>
-          <label for="d-name">Signed by</label>
-          <input id="d-name" class="docname" readonly aria-readonly="true" title="Your login name is used for your signature">
-          <div class="btns">
-            <button class="btn sign" id="btn-approve">Approve and release to patient</button>
-            <button class="btn ghost" id="btn-more">Request further tests</button>
+          <div class="case-side">
+            <div id="imaging-block" class="panel"><h2 class="panel-title">Imaging</h2><div id="c-img"></div></div>
+            <section class="decision" id="decision" hidden>
+              <h2>Your decision</h2>
+              <div class="callout"><strong>The coordinator passes on only what you write here.</strong> Once you approve, the patient is told (and emailed) in your words.</div>
+              <label for="d-notes">Plan for the patient</label>
+              <textarea id="d-notes"></textarea>
+              <label for="d-name">Signed by</label>
+              <input id="d-name" class="docname" readonly aria-readonly="true" title="Your login name is used for your signature">
+              <div class="btns">
+                <button class="btn sign" id="btn-approve">Approve and release to patient</button>
+                <button class="btn ghost" id="btn-more">Request further tests</button>
+              </div>
+              <div class="note" id="d-err" role="alert"></div>
+            </section>
+            <section class="decision" id="followup" hidden>
+              <h2>Reply to the check-in</h2>
+              <div class="callout"><strong>The AI has only drafted a reply.</strong> The patient receives exactly what you write here, signed by you, on their page and by email.</div>
+              <label>The patient wrote</label>
+              <div class="checkin-q" id="f-checkin"></div>
+              <div class="inset-text"><p class="inset-heading">Coordinator's assessment: AI suggestion, not sent to the patient</p><div id="f-ai"></div></div>
+              <label for="f-reply">Your reply to the patient <span class="label-hint">AI draft, edit freely</span></label>
+              <textarea id="f-reply"></textarea>
+              <label>Outcome</label>
+              <div class="outcomes" role="radiogroup">
+                <label><input type="radio" name="f-outcome" value="continue"><span><b>Continue treatment</b><small>Back on treatment; the patient can check in again.</small></span></label>
+                <label><input type="radio" name="f-outcome" value="completed"><span><b>Mark course completed</b><small>Closes the pathway.</small></span></label>
+                <label><input type="radio" name="f-outcome" value="escalate"><span><b>Escalate</b><small>Hand the case to you for direct contact.</small></span></label>
+              </div>
+              <label for="f-name">Signed by</label>
+              <input id="f-name" class="docname" readonly aria-readonly="true" title="Your login name is used for your signature">
+              <div class="btns">
+                <button class="btn sign" id="btn-send">Send reply to patient</button>
+              </div>
+              <div class="note" id="f-err" role="alert"></div>
+            </section>
+            <div id="flow"></div>
+            <div class="okay" id="d-ok" role="status"></div>
           </div>
-          <div class="note" id="d-err" role="alert"></div>
-        </section>
-        <section class="decision" id="followup" hidden>
-          <h2>Reply to the check-in</h2>
-          <p style="font:14px/1.5 var(--sans);color:var(--ink-2);margin:0">The AI has only drafted a reply. The patient receives exactly what you write here, signed by you, on their page and by email.</p>
-          <label>The patient wrote</label>
-          <div class="checkin-q" id="f-checkin"></div>
-          <label>Coordinator's assessment <span class="by" style="font-weight:400;color:var(--ink-2)">AI suggestion, not sent to the patient</span></label>
-          <div class="ai-box" id="f-ai"></div>
-          <label for="f-reply">Your reply to the patient <span style="font-weight:400;color:var(--ink-2)">(AI draft, edit freely)</span></label>
-          <textarea id="f-reply" style="min-height:110px"></textarea>
-          <label>Outcome</label>
-          <div class="outcomes" role="radiogroup">
-            <label><input type="radio" name="f-outcome" value="continue"><span><b>Continue treatment</b><small>Back on treatment; the patient can check in again.</small></span></label>
-            <label><input type="radio" name="f-outcome" value="completed"><span><b>Mark course completed</b><small>Closes the pathway.</small></span></label>
-            <label><input type="radio" name="f-outcome" value="escalate"><span><b>Escalate</b><small>Hand the case to you for direct contact.</small></span></label>
-          </div>
-          <label for="f-name">Signed by</label>
-          <input id="f-name" class="docname" readonly aria-readonly="true" title="Your login name is used for your signature">
-          <div class="btns" style="margin-top:14px">
-            <button class="btn sign" id="btn-send">Send reply to patient</button>
-          </div>
-          <div class="note" id="f-err" role="alert"></div>
-        </section>
-        <div id="flow"></div>
-        <div class="okay" id="d-ok" role="status"></div>
+        </div>
       </section>
     </article>
   </div>
@@ -122,11 +144,11 @@ const SUGGEST_TO_CHOICE = { on_track: "continue", completed: "completed", escala
 
 async function renderQueue() {
   const q = await api("/api/doctor/queue");
-  const list = (rows, id, wait) => {
-    $(id).innerHTML = rows.map(r => `<li>${ticketHTML(r, { current: r.session_id === current, wait: wait(r) })}</li>`).join("") || `<li class="none">None.</li>`;
+  const list = (rows, id, wait, cls) => {
+    $(id).innerHTML = rows.map(r => `<li>${ticketHTML(r, { current: r.session_id === current, wait: wait(r), cls: cls ? cls(r) : "" })}</li>`).join("") || `<li class="none">None.</li>`;
   };
   list(q.review, "q-review", r => `waiting ${ago(r.since)}`);
-  list(q.follow_ups, "q-follow", r => `${r.urgent ? "⚠ possible warning sign · " : ""}AI suggests ${(OUTCOME[r.suggested_outcome] || [, r.suggested_outcome])[1]} · ${ago(r.since)}`);
+  list(q.follow_ups, "q-follow", r => `${r.urgent ? "Possible warning sign · " : ""}AI suggests ${(OUTCOME[r.suggested_outcome] || [, r.suggested_outcome])[1]} · ${ago(r.since)}`, r => r.urgent ? "urgent" : "");
   list(q.alerts, "q-alerts", r => `escalated ${ago(r.since)} ago`);
   list(q.recent, "q-recent", r => STEP_TEXT[r.current_step]);
   $("n-review").textContent = q.review.length; $("n-follow").textContent = q.follow_ups.length; $("n-alerts").textContent = q.alerts.length;

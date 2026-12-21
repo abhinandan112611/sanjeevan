@@ -410,12 +410,38 @@ async def test_pending_page_and_case_page_responses_are_not_cached(client, perso
         assert (await person.c.get(path)).headers["cache-control"] == "no-store"
 
 
+def _css_colour(value, tokens):
+    """A #RRGGBB colour, following var(--name) through the :root variables in tokens.css."""
+    value = value.strip()
+    while value.startswith("var("):
+        name = value[4:-1].strip()
+        value = re.search(re.escape(name) + r":\s*([^;]+);", tokens).group(1).strip()
+    assert re.fullmatch(r"#[0-9A-Fa-f]{6}", value), value
+    return value
+
+
+def _contrast(a, b):
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 async def test_every_logged_in_page_uses_the_shared_logout_button(client):
     css = (STATIC / "assets" / "care.css").read_text(encoding="utf-8")
     rule = re.search(r"\.logout-btn \{([^}]*)\}", css).group(1)
-    for part in ("padding: 6px 14px", "border-radius: 6px", "border: 1px solid", "500 14px"):
+    for part in ("padding: 8px 16px", "border-radius: 4px", "border: 2px solid", "700 17px"):
         assert part in rule, part
     assert ".logout-btn:hover" in css and ".logout-btn:focus-visible" in css
+    # The button sits on the blue header bar: its text and its outline must both stand out from it.
+    tokens = (STATIC / "assets" / "tokens.css").read_text(encoding="utf-8")
+    header_bg = _css_colour(re.search(r"\.topbar-bar \{[^}]*background: ([^;]+);", tokens).group(1), tokens)
+    text = _css_colour(re.search(r"(?:^|;)\s*color: ([^;]+);", rule).group(1), tokens)
+    border = _css_colour(re.search(r"border: 2px solid ([^;]+);", rule).group(1), tokens)
+    assert _contrast(text, header_bg) >= 4.5, (text, header_bg)       # WCAG AA for text
+    assert _contrast(border, header_bg) >= 3, (border, header_bg)     # WCAG AA for a control's edge
     js = (STATIC / "assets" / "account.js").read_text(encoding="utf-8")
     assert '"logout-btn"' in js and "Log out" in js
     for page in ("clinic.html", "doctor.html", "lab.html", "patient_home.html", "patient.html", "patient_pending.html"):
