@@ -90,13 +90,76 @@ DB_KWARGS = (
     if SESSION_DB_URI.startswith("postgresql") else {}
 )
 
+def parse_allowed_origins(raw: str) -> list[str]:
+    """ALLOWED_ORIGINS from .env: comma-separated site addresses, e.g. a dev tunnel's URL.
+
+    ADK rejects (403) any POST whose Origin isn't the server's own loopback address unless
+    that origin is listed here. Empty values and trailing slashes are ignored. "*" and ADK's
+    "regex:" patterns are never accepted: either could let any site in.
+    """
+    origins = []
+    for value in raw.split(","):
+        origin = value.strip().rstrip("/")
+        if not origin:
+            continue
+        if "*" in origin or origin.lower().startswith("regex:"):
+            logging.getLogger("care_pathway").warning("Ignoring ALLOWED_ORIGINS entry %r: list exact origins only", origin)
+            continue
+        origins.append(origin)
+    return origins
+
+
+ALLOWED_ORIGINS = parse_allowed_origins(os.getenv("ALLOWED_ORIGINS", ""))
+
+
+class RestoreForwardedOrigin:
+    """Undo a tunnel's Origin rewrite so ADK's origin check sees the browser's real origin.
+
+    A VS Code dev tunnel forwards a POST from its page with Origin and Host rewritten to
+    http://localhost:<port>, and the real address only in X-Forwarded-Proto/-Host. ADK then
+    compares that Origin with the forwarded address and answers 403. When the forwarded
+    address is one listed in ALLOWED_ORIGINS and the Origin is that loopback rewrite, put the
+    forwarded address back as the Origin. Any other Origin (a real other site) is left
+    untouched, so ADK still rejects it. A web page cannot itself send a loopback Origin
+    unless it is served from this machine.
+    """
+
+    def __init__(self, app, allowed_origins: list[str]):
+        self.app = app
+        self.allowed = {o.lower() for o in allowed_origins}
+
+    @staticmethod
+    def _is_loopback_origin(origin: str) -> bool:
+        from urllib.parse import urlsplit
+        try:
+            host = (urlsplit(origin).hostname or "").lower()
+        except ValueError:
+            return False
+        return host in ("localhost", "127.0.0.1", "::1")
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and self.allowed:
+            headers = dict(scope.get("headers", []))
+            origin = headers.get(b"origin", b"").decode("latin-1").strip()
+            host = headers.get(b"x-forwarded-host", b"").decode("latin-1").split(",", 1)[0].strip()
+            proto = headers.get(b"x-forwarded-proto", b"").decode("latin-1").split(",", 1)[0].strip()
+            forwarded = f"{proto}://{host}".lower()
+            if origin and host and proto and forwarded in self.allowed and self._is_loopback_origin(origin):
+                scope = dict(scope)
+                scope["headers"] = [(k, v) for k, v in scope["headers"] if k != b"origin"] + [
+                    (b"origin", forwarded.encode("latin-1"))]
+        await self.app(scope, receive, send)
+
 # ADK's FastAPI app (agent API + dev UI) backed by the same persistent database.
 app: FastAPI = get_fast_api_app(
     agents_dir=str(AGENTS_DIR),
     session_service_uri=SESSION_DB_URI,
     session_db_kwargs=DB_KWARGS or None,
+    allow_origins=ALLOWED_ORIGINS or None,
     web=True,
 )
+# Added after ADK's middleware, so it runs before ADK's origin check.
+app.add_middleware(RestoreForwardedOrigin, allowed_origins=ALLOWED_ORIGINS)
 app.title = "Sanjeevan"
 app.description = "AI care pathway coordinator: clinic, lab, doctor and patient screens on Google ADK and Gemini."
 # ADK's app sends "/" to its dev UI; our login page takes "/" instead.

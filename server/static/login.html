@@ -162,7 +162,7 @@ $("form").onsubmit = async (e) => {
     startWait(body.retry_after_seconds);
   } else {
     if (body.errors) showFieldErrors(body.errors);
-    showError(body.detail || "Could not sign in. Please try again.");
+    showError(body.detail || `Could not sign in (error ${res.status}). Please try again.`);
     renderButton();
   }
   $("password").value = "";

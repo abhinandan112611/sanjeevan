@@ -22,6 +22,9 @@ if os.environ["SESSION_DB_URI"].startswith("sqlite"):
 os.environ["DEV_MODE"] = "false"
 os.environ["WEBHOOK_TOKEN"] = "test-webhook-token"
 os.environ["SESSION_SECRET"] = "test-session-secret"
+# A made-up tunnel address (trailing slash and empty entry on purpose: both must be ignored).
+TUNNEL_ORIGIN = "https://allowed-tunnel.example"
+os.environ["ALLOWED_ORIGINS"] = f" {TUNNEL_ORIGIN}/ ,,"
 
 import scripted_llm  # noqa: E402,F401  (registers the scripted model)
 

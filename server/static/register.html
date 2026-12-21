@@ -180,7 +180,7 @@ $("form").onsubmit = async (ev) => {
     const out = await res.json().catch(() => ({}));
     if (res.ok) { location.href = out.redirect || "/patient"; return; }
     if (out.errors) { show(out.errors); const first = FIELDS.find(f => out.errors[f]); if (first) $(first).focus(); }
-    showError(out.detail || "Could not create your account. Please try again.");
+    showError(out.detail || `Could not create your account (error ${res.status}). Please try again.`);
   } catch { showError("Could not reach the server. Please try again."); }
   finally { btn.disabled = false; btn.textContent = "Create account"; }
 };
