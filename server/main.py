@@ -110,6 +110,7 @@ def parse_allowed_origins(raw: str) -> list[str]:
 
 
 ALLOWED_ORIGINS = parse_allowed_origins(os.getenv("ALLOWED_ORIGINS", ""))
+logging.getLogger("care_pathway").info("ALLOWED_ORIGINS: %s", ALLOWED_ORIGINS or "(none)")
 
 
 class RestoreForwardedOrigin:
@@ -396,6 +397,9 @@ class NewCase(BaseModel):
     patient_user_id: int | None = None
     # The patient already has an open case: staff saw the warning and still want a new one.
     confirm_duplicate: bool = False
+    # "Approve and admit" from Registration requests: the PENDING account is approved together
+    # with opening this case, never on its own.
+    approve_registration: bool = False
 
     @field_validator("pathway")
     @classmethod
@@ -439,13 +443,16 @@ async def create_case(body: NewCase, user: Account = Depends(CLINIC_ONLY)):
     state = initial_state()
     state["patient_token"] = secrets.token_urlsafe(16)
     email = body.email
+    approving = False
     if body.patient_user_id is not None:
-        # Admitting a registered patient from the Patients list: link to exactly that account.
+        # Admitting a registered patient: link to exactly that account.
         account = await auth.get_user(body.patient_user_id)
         if account is None or account.role != PATIENT:
             raise HTTPException(404, "No such registered patient.")
-        if account.status != auth.APPROVED:
-            raise HTTPException(409, "Approve this patient's registration before admitting them.")
+        approving = account.status == auth.PENDING and body.approve_registration
+        if account.status != auth.APPROVED and not approving:
+            raise HTTPException(409, "Use Approve and admit on this patient's registration request." if account.status == auth.PENDING
+                                else f"This registration is {account.status}, so the patient can't be admitted.")
         account_id = account.id
         email = email or account.email
         if not body.confirm_duplicate:
@@ -470,6 +477,17 @@ async def create_case(body: NewCase, user: Account = Depends(CLINIC_ONLY)):
     session = await session_service.create_session(
         app_name=APP_NAME, user_id=USER_ID, state=state, session_id=session_id,
     )
+    emailed = None
+    if approving:
+        # Approve now that the case exists. If the registration was decided by someone else
+        # meanwhile, take the case back out: no admitted-but-pending or approved-but-not-admitted.
+        try:
+            await auth.set_patient_status(account_id, auth.APPROVED, user)
+        except (LookupError, ValueError) as exc:
+            await session_service.delete_session(app_name=APP_NAME, user_id=USER_ID, session_id=session.id)
+            raise HTTPException(409, f"{exc} The patient was not admitted.")
+        emailed, _ = await notify.send_quietly(
+            account.email, notify.build_registration_email(account.full_name.split(" ")[0], True, ""))
     # The email address and account id are never sent to the AI; they stay with the server.
     message = (
         "New patient at the front desk. "
@@ -478,7 +496,11 @@ async def create_case(body: NewCase, user: Account = Depends(CLINIC_ONLY)):
         "Please register the patient and order the tests."
     )
     result = await cases.run(session.id, message)
-    return {"session_id": session.id, "linked": bool(account_id), **result}
+    out = {"session_id": session.id, "linked": bool(account_id), **result}
+    if approving:
+        out["approved"] = True
+        out["approval_emailed"] = emailed
+    return out
 
 
 @app.get("/api/cases")
@@ -582,9 +604,12 @@ async def case_lab_report(session_id: str):
 
 @app.get("/api/clinic/registrations")
 async def registration_requests(user: Account = Depends(CLINIC_ONLY)):
-    """Patients who registered and are waiting for approval (oldest first)."""
+    """Patients who registered and are waiting for approval (oldest first), plus approved
+    accounts that have no case yet (approved by the old Approve-only button), to admit."""
     rows = [auth.patient_profile(u) for u in await auth.list_patients(auth.PENDING)]
-    return {"count": len(rows), "requests": rows}
+    admitted = {s.state.get("patient_account_id") for s in await _all_cases()}
+    waiting = [auth.patient_profile(u) for u in await auth.list_patients(auth.APPROVED) if u.id not in admitted]
+    return {"count": len(rows), "requests": rows, "approved_waiting": waiting}
 
 
 class Rejection(BaseModel):
@@ -612,9 +637,8 @@ async def _decide_registration(user_id: int, status: str, staff: Account, reason
     return {"patient": auth.patient_profile(u), "emailed": ok, "audit": await auth.account_audit(u.id)}
 
 
-@app.post("/api/clinic/registrations/{user_id}/approve")
-async def approve_registration(user_id: int, user: Account = Depends(CLINIC_ONLY)):
-    return await _decide_registration(user_id, auth.APPROVED, user)
+# There is no approve-only endpoint: a registration is approved only by admitting the patient
+# (POST /api/cases with approve_registration), so nobody is approved without a case.
 
 
 @app.post("/api/clinic/registrations/{user_id}/reject")
@@ -624,16 +648,44 @@ async def reject_registration(user_id: int, body: Rejection, user: Account = Dep
 
 @app.get("/api/clinic/patients")
 async def registered_patients(q: str = "", user: Account = Depends(CLINIC_ONLY)):
-    """Approved registered patients, searchable by name, email or phone."""
-    people = await auth.list_patients(auth.APPROVED, q[:100])
-    sessions = await _all_cases()
+    """Admitted patients: everyone with at least one case. A registered patient is one entry
+    (all their linked cases); a walk-in is one entry per case. Searchable by name, email or phone."""
+    sessions = sorted(await _all_cases(), key=lambda s: _summary_row(s)["opened"] or "")
+    by_account: dict[int, list] = {}
     rows = []
-    for u in people:
-        p = auth.patient_profile(u)
-        p["open_cases"] = _open_case_rows(sessions, u.id)
-        rows.append(p)
-    rows.sort(key=lambda r: r["full_name"].lower())
-    return rows
+    for s in sessions:
+        acc = s.state.get("patient_account_id")
+        if acc:
+            by_account.setdefault(acc, []).append(s)
+        else:
+            patient = s.state.get("patient") or {}
+            rows.append({"id": None, "kind": "walk_in",
+                         "full_name": patient.get("name") or "Unregistered patient",
+                         "email": (s.state.get("contact") or {}).get("email", ""),
+                         "phone": patient.get("phone") or "", "date_of_birth": None,
+                         "age": patient.get("age"), "sex": patient.get("sex") or "", "cases": [s]})
+    for acc, own in by_account.items():
+        u = await auth.get_user(acc)
+        if u is None:
+            continue
+        rows.append({**auth.patient_profile(u), "kind": "registered", "cases": own})
+    out = []
+    for r in rows:
+        own = r.pop("cases")
+        latest = _summary_row(own[-1])
+        r["latest_case"] = {k: latest[k] for k in ("session_id", "pathway_short", "current_step", "opened")}
+        r["case_count"] = len(own)
+        r["open_cases"] = [c for c in (_summary_row(s) for s in own) if c["current_step"] != CareStep.COMPLETED]
+        r["open_cases"] = [{k: c[k] for k in ("session_id", "name", "pathway_short", "current_step", "opened")}
+                           for c in r["open_cases"]]
+        out.append(r)
+    query = q[:100].strip().lower()
+    if query:
+        digits = re.sub(r"\D", "", query)
+        out = [r for r in out if query in r["full_name"].lower() or query in (r["email"] or "").lower()
+               or (len(digits) >= 3 and digits in re.sub(r"\D", "", r["phone"] or ""))]
+    out.sort(key=lambda r: r["full_name"].lower())
+    return out
 
 
 @app.get("/api/clinic/patients/{user_id}")

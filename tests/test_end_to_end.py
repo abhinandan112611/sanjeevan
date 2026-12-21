@@ -234,8 +234,9 @@ async def test_parallel_sub_agents_keep_every_audit_entry(client):
 
 async def test_pathways_come_from_the_definitions(client):
     rows = (await client.clinic.get("/api/pathways")).json()
-    assert [r["id"] for r in rows] == ["tb", "pneumonia", "dengue", "diabetes", "hypertension"]
+    assert [r["id"] for r in rows] == ["tb", "pneumonia", "dengue", "diabetes", "hypertension",
+                                       "malaria", "typhoid", "uti", "anaemia", "hypothyroidism"]
     assert all(r["example_check_ins"] for r in rows)
     bad = await client.clinic.post("/api/cases", json={"name": "X", "age": 30, "sex": "Male", "phone": "1",
-                                                "symptoms": "s", "pathway": "malaria"})
+                                                "symptoms": "s", "pathway": "cholera"})
     assert bad.status_code == 422

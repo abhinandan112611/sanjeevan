@@ -6,8 +6,15 @@
 <title>Lab Results · Sanjeevan</title>
 <link rel="stylesheet" href="/assets/care.css">
 <style>
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-  @media (max-width: 800px) { .grid2 { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin-top: 20px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+  /* Each part of the report is its own box inside the white sheet. */
+  .lab-box { background: #F3F5F7; border: 1px solid #D8DDE0; padding: 20px; min-width: 0; }
+  .lab-box > h2.sec:first-child { margin-top: 0; }
+  #case > .lab-box { margin-top: 16px; }
+  .lab-box input[type=file], .lab-box select, .lab-box textarea { max-width: 100%; }
+  @media (max-width: 480px) { .lab-box { padding: 16px; } }
+  #form > .btn { margin-top: 24px; }
   .or { font-weight: 700; color: var(--c-text-2); margin: 20px 0 0; }
   .ordered { margin: 0; padding-left: 20px; }
   .ordered li { margin: 4px 0; }
@@ -28,11 +35,13 @@
       <section id="nothing" class="empty-sheet"><h1>No case selected</h1><p>Pick a patient whose tests are pending.</p></section>
       <section id="case" hidden>
         <div class="hd"><h1 id="c-name"></h1><div class="r" id="c-ref"></div></div>
-        <h2 class="sec">Tests ordered</h2>
-        <ul class="ordered" id="c-tests"></ul>
+        <div class="lab-box">
+          <h2 class="sec">Tests ordered</h2>
+          <ul class="ordered" id="c-tests"></ul>
+        </div>
         <div id="form">
           <div class="grid2">
-            <div>
+            <div class="lab-box">
               <h2 class="sec">Lab report</h2>
               <label for="r-file">Photo or PDF of the report</label>
               <input id="r-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf">
@@ -43,7 +52,7 @@
               <label for="r-text">Report text</label>
               <textarea class="mono" id="r-text"></textarea>
             </div>
-            <div id="xray-col">
+            <div id="xray-col" class="lab-box">
               <h2 class="sec">Chest X-ray</h2>
               <label for="x-sample">Sample image</label>
               <select id="x-sample"><option value="">No X-ray</option></select>

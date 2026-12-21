@@ -202,6 +202,233 @@
         "dizzy",
         "pressure"
       ]
+    },
+    {
+      "id": "malaria",
+      "name": "Suspected malaria",
+      "short_name": "Malaria",
+      "tests": [
+        "Malaria rapid diagnostic test (P. falciparum / P. vivax antigen)",
+        "Peripheral blood smear for malaria parasites (thick and thin film)"
+      ],
+      "requires_imaging": false,
+      "imaging_focus": "",
+      "lab_focus": "whether malaria antigen or parasites were detected or not detected, the species reported (P. falciparum, P. vivax or mixed), and the parasite count if reported",
+      "follow_up_plan": "Daily check-in for the first 3 days of treatment, then once at the end of the course.",
+      "escalation_rules": [
+        "confusion, unusual drowsiness, or fits (convulsions)",
+        "too weak to sit, stand or walk",
+        "vomiting again and again, or unable to keep fluids or medicines down",
+        "difficulty breathing or fast breathing",
+        "dark (cola-coloured) urine or passing very little urine",
+        "yellow eyes or skin",
+        "bleeding from gums or nose, or blood in vomit, stool or urine",
+        "fever still present after 3 days of treatment, or fever coming back",
+        "the patient is pregnant",
+        "any missed dose"
+      ],
+      "completion_rule": "The patient reports finishing the full course with no fever for at least 2 days, and the doctor's notes say no further review is needed.",
+      "example_symptoms": "Fever with chills and shivering for 3 days, coming and going, headache and body ache, sweating when the fever breaks",
+      "example_doctor_notes": "Treatment as per the national malaria treatment guidelines for the species found, full course to be completed. Plenty of oral fluids. Review on day 3; no further review needed after the course if the fever has gone.",
+      "example_check_ins": {
+        "on_track": "Fever has not come back since yesterday, eating normally, taking the treatment on time.",
+        "warning": "Still high fever on day 3, vomiting everything and my urine has turned very dark.",
+        "finished": "Finished the full course. No fever for 4 days and I feel well."
+      },
+      "triage_keywords": [
+        "chills",
+        "shivering",
+        "rigors",
+        "fever",
+        "comes and goes",
+        "coming and going",
+        "alternate days",
+        "sweating",
+        "headache",
+        "body ache",
+        "malaria",
+        "mosquito"
+      ]
+    },
+    {
+      "id": "typhoid",
+      "name": "Suspected typhoid (enteric fever)",
+      "short_name": "Typhoid",
+      "tests": [
+        "Blood culture",
+        "Complete blood count"
+      ],
+      "requires_imaging": false,
+      "imaging_focus": "",
+      "lab_focus": "whether Salmonella Typhi or Paratyphi grew in the blood culture and any antibiotic susceptibility reported, and the white cell and platelet counts compared with the reference range printed in the report",
+      "follow_up_plan": "Check-in every 2 to 3 days during the treatment course, then once at the end.",
+      "escalation_rules": [
+        "severe or worsening abdominal pain, or a swollen, hard abdomen",
+        "blood in stool or black stools, or vomiting blood",
+        "vomiting again and again, or unable to keep fluids or medicines down",
+        "confusion or unusual drowsiness",
+        "passing very little urine, or dizziness or fainting on standing",
+        "breathlessness",
+        "fever still high after 5 days of treatment",
+        "2 or more missed doses"
+      ],
+      "completion_rule": "The patient reports finishing the treatment course with no fever for at least 3 days, and the doctor's notes say no further review is needed.",
+      "example_symptoms": "Fever for 6 days that keeps rising, abdominal pain, weakness and loss of appetite, constipation",
+      "example_doctor_notes": "Treatment as per clinic protocol, guided by the blood culture result. Oral fluids and soft diet, safe drinking water. Review in 3 days; no further review needed after the course if recovered.",
+      "example_check_ins": {
+        "on_track": "Fever is lower today, eating a little more, taking the treatment on time.",
+        "warning": "Very bad stomach pain since last night and my stools are black.",
+        "finished": "Finished the course. No fever for 4 days and my appetite is back."
+      },
+      "triage_keywords": [
+        "fever",
+        "several days",
+        "for a week",
+        "keeps rising",
+        "abdominal pain",
+        "stomach pain",
+        "weakness",
+        "loss of appetite",
+        "constipation",
+        "loose motions",
+        "typhoid",
+        "outside food"
+      ]
+    },
+    {
+      "id": "uti",
+      "name": "Suspected urinary tract infection",
+      "short_name": "UTI",
+      "tests": [
+        "Urine routine and microscopy",
+        "Urine culture and sensitivity"
+      ],
+      "requires_imaging": false,
+      "imaging_focus": "",
+      "lab_focus": "pus cells, red cells, nitrite and leucocyte esterase in the urine routine test, and the organism, colony count and antibiotic susceptibility in the urine culture, each compared with the reference range printed in the report",
+      "follow_up_plan": "Check-in 2 to 3 days after starting treatment, then once at the end of the course.",
+      "escalation_rules": [
+        "fever, chills or shivering",
+        "pain in the back or side, below the ribs",
+        "vomiting, or unable to keep fluids or medicines down",
+        "visible blood in the urine",
+        "passing very little urine or unable to pass urine",
+        "confusion or unusual drowsiness",
+        "symptoms not better after 3 days of treatment",
+        "the patient is pregnant",
+        "2 or more missed doses"
+      ],
+      "completion_rule": "The patient reports finishing the treatment course and that the urinary symptoms have gone, and the doctor's notes say no further review is needed.",
+      "example_symptoms": "Burning while passing urine for 2 days, frequent urination, lower abdominal pain",
+      "example_doctor_notes": "Treatment as per clinic protocol, adjusted to the urine culture result if needed. Drink plenty of water. No further review needed if the symptoms have gone at the end of the course.",
+      "example_check_ins": {
+        "on_track": "Burning is much less, going to the toilet less often, taking the treatment on time.",
+        "warning": "Now I have fever with shivering and pain in my right side at the back.",
+        "finished": "Finished the course. No burning or pain any more."
+      },
+      "triage_keywords": [
+        "burning",
+        "while passing urine",
+        "pain passing urine",
+        "frequent urination",
+        "urgency",
+        "lower abdominal pain",
+        "lower abdomen",
+        "cloudy urine",
+        "smelly urine",
+        "blood in urine",
+        "urine infection",
+        "urinary tract infection"
+      ]
+    },
+    {
+      "id": "anaemia",
+      "name": "Suspected iron-deficiency anaemia",
+      "short_name": "Anaemia",
+      "tests": [
+        "Haemoglobin and complete blood count (with red cell indices)",
+        "Serum ferritin"
+      ],
+      "requires_imaging": false,
+      "imaging_focus": "",
+      "lab_focus": "the haemoglobin level, red cell indices (MCV, MCH) and serum ferritin, and whether each is above, within or below the reference range printed in the report",
+      "follow_up_plan": "Check-in every 2 weeks for the first month, then monthly until the doctor reviews a repeat haemoglobin test.",
+      "escalation_rules": [
+        "breathless at rest, or chest pain",
+        "fainting or nearly fainting",
+        "fast or pounding heartbeat at rest",
+        "black or tarry stools, blood in stool, or vomiting blood",
+        "very heavy menstrual bleeding",
+        "the patient is pregnant",
+        "unable to take the treatment, or 3 or more missed doses in the past week"
+      ],
+      "completion_rule": "The doctor's notes say haemoglobin has recovered and routine follow-up is handed over to the clinic.",
+      "example_symptoms": "Tired all the time for 2 months, weakness, breathless when climbing stairs, pale skin, heavy periods",
+      "example_doctor_notes": "Treatment as per clinic protocol. Iron-rich diet counselling. Look for the cause of the iron loss. Repeat haemoglobin in 4 weeks; routine follow-up handed over to the clinic once recovered.",
+      "example_check_ins": {
+        "on_track": "Feeling a bit less tired, taking the treatment daily, no problems.",
+        "warning": "I fainted at home this morning and my stools have been black for two days.",
+        "finished": "Repeat haemoglobin is normal now and the doctor handed my follow-up to the clinic."
+      },
+      "triage_keywords": [
+        "pale",
+        "pallor",
+        "weakness",
+        "tired",
+        "breathless on exertion",
+        "climbing stairs",
+        "low haemoglobin",
+        "low hemoglobin",
+        "anaemia",
+        "anemia",
+        "heavy periods",
+        "brittle nails"
+      ]
+    },
+    {
+      "id": "hypothyroidism",
+      "name": "Suspected hypothyroidism",
+      "short_name": "Hypothyroidism",
+      "tests": [
+        "TSH (thyroid stimulating hormone)",
+        "Free T4"
+      ],
+      "requires_imaging": false,
+      "imaging_focus": "",
+      "lab_focus": "the TSH and free T4 values, and whether each is above, within or below the reference range printed in the report",
+      "follow_up_plan": "Monthly symptom and adherence check-in, with a repeat thyroid test when the doctor orders it.",
+      "escalation_rules": [
+        "chest pain, or a fast or irregular heartbeat",
+        "severe drowsiness or confusion",
+        "feeling very cold with slow breathing or a very slow pulse",
+        "a swelling in the neck with difficulty swallowing or breathing",
+        "fainting",
+        "very low mood or thoughts of self-harm",
+        "the patient is pregnant or planning a pregnancy",
+        "3 or more missed doses in the past week"
+      ],
+      "completion_rule": "The doctor's notes say thyroid levels are stable and routine follow-up is handed over to the clinic.",
+      "example_symptoms": "Tired for months, gaining weight, feeling cold when others are not, low mood, dry skin, constipation",
+      "example_doctor_notes": "Treatment as per clinic protocol. Repeat TSH in 6 to 8 weeks; routine follow-up handed over to the clinic once levels are stable.",
+      "example_check_ins": {
+        "on_track": "A little more energy this month, taking the tablet every morning, no problems.",
+        "warning": "My heart is racing and I have chest pain since yesterday.",
+        "finished": "Thyroid test is in range again and the doctor handed my follow-up to the clinic."
+      },
+      "triage_keywords": [
+        "weight gain",
+        "gaining weight",
+        "put on weight",
+        "feeling cold",
+        "cold all the time",
+        "low mood",
+        "sluggish",
+        "dry skin",
+        "hair fall",
+        "puffy face",
+        "thyroid",
+        "tired"
+      ]
     }
   ]
 }

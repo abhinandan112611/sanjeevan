@@ -1,0 +1,16 @@
+SYNTHETIC REPORT FOR DEMO USE ONLY - NOT A REAL PATIENT
+
+CITY CLINIC LABORATORY - HAEMATOLOGY AND PARASITOLOGY
+Date collected: 03-11-2026      Date reported: 03-11-2026
+
+Test                              Result            Unit        Reference range
+Malaria RDT - P. falciparum (HRP2) POSITIVE                      Negative
+Malaria RDT - P. vivax (pLDH)     NEGATIVE                      Negative
+Peripheral smear (thick film)     Malaria parasites SEEN        Not seen
+Peripheral smear (thin film)      P. falciparum ring forms
+Parasite count                    12,000            /uL
+Haemoglobin                       11.4              g/dL        12.0 - 15.5
+Platelet count                    118               x10^9/L     150 - 410
+
+Remarks: P. falciparum detected on RDT and smear. Correlate clinically.
+Verified by: Pathologist (synthetic)

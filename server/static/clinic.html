@@ -15,13 +15,17 @@
   #v-admit .sheet .hd h1 { font-size: var(--fs-h1); }
   .sheet .hd { margin-bottom: 8px; }
   #v-case .sheet { padding-top: 28px; }
+  .person.no-acts { grid-template-columns: minmax(0, 1fr); }
+  .waiting-block { margin-top: 40px; }
+  .waiting-block h2 { font: 700 var(--fs-h2)/1.3 var(--font); margin: 0 0 4px; }
+  .waiting-block .muted { margin: 0 0 16px; }
 </style>
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 <div class="page">
   <nav class="subnav" aria-label="Clinic desk">
-    <a href="#" data-nav="board">Today's board</a>
+    <a href="#" data-nav="board">Dashboard</a>
     <a href="#requests" data-nav="requests">Registration requests <span class="badge zero" id="req-badge" aria-label="0 waiting">0</span></a>
     <a href="#patients" data-nav="patients">Patients</a>
     <a href="#new" data-nav="admit">Walk-in admission</a>
@@ -29,13 +33,18 @@
 
   <!-- ================= REGISTRATION REQUESTS ================= -->
   <section id="v-requests" hidden>
-    <div class="page-hd"><div><h1>Registration requests</h1><p>Patients who registered online. They can't see anything until you approve them. Check their details at the desk if you can.</p></div></div>
+    <div class="page-hd"><div><h1>Registration requests</h1><p>Patients who registered online. They can't see anything until you approve and admit them. Check their details at the desk if you can. The registration is approved only when you submit the admission form.</p></div></div>
     <div class="people" id="requests"></div>
+    <section id="approved-waiting-block" class="waiting-block" hidden aria-labelledby="approved-waiting-h">
+      <h2 id="approved-waiting-h">Approved, waiting to be admitted</h2>
+      <p class="muted">These accounts were approved earlier but have no case yet.</p>
+      <div class="people" id="approved-waiting"></div>
+    </section>
   </section>
 
   <!-- ================= PATIENTS ================= -->
   <section id="v-patients" hidden>
-    <div class="page-hd"><div><h1>Patients</h1><p>Approved registered patients. Admit one to open a case linked to their account.</p></div></div>
+    <div class="page-hd"><div><h1>Patients</h1><p>Admitted patients: everyone with at least one case. Select a name to open their most recent case.</p></div></div>
     <div class="searchrow"><label for="p-search" class="sr-only visually-hidden">Search patients</label>
       <input id="p-search" type="search" placeholder="Search by name, email or phone" autocomplete="off"></div>
     <div class="people" id="patients"></div>
@@ -44,7 +53,7 @@
   <!-- ================= BOARD ================= -->
   <section id="v-board" hidden>
     <div class="page-hd">
-      <div><h1>Today's board</h1><p class="summary-line" id="board-line">Every open case, by who it is waiting for.</p></div>
+      <div><h1>Dashboard</h1><p class="summary-line" id="board-line">Every open case, by who it is waiting for.</p></div>
       <a class="btn" href="#new">Admit a patient</a>
     </div>
     <div class="activity" aria-label="Live activity"><span class="lbl"><i></i>Live activity</span><ol id="activity"></ol></div>
@@ -53,7 +62,7 @@
 
   <!-- ================= ADMISSION ================= -->
   <section id="v-admit" hidden>
-    <a class="backlink" href="#">Back to the board</a>
+    <a class="backlink" href="#">Back to the dashboard</a>
     <div class="shell2">
       <article class="sheet">
         <div class="hd"><h1 id="admit-title">New admission</h1><div class="r">The coordinator registers the patient and orders the pathway's tests.</div></div>
@@ -93,7 +102,7 @@
 
   <!-- ================= CASE FILE ================= -->
   <section id="v-case" hidden>
-    <a class="backlink" href="#">Back to the board</a>
+    <a class="backlink" href="#">Back to the dashboard</a>
     <div class="shell2">
       <main>
         <div class="tabs" role="tablist" id="tabs">
@@ -160,7 +169,7 @@ function route() {
   if (view === "case" && current !== h) { current = h; tab = "file"; lastStep = ""; link = null; holdFlow = 0; $("run-err").textContent = ""; }
   if (view === "admit" && !busy) { $("admit-flow").innerHTML = ""; prepareAdmit(h.startsWith("admit-") ? +h.slice(6) : null); }
   for (const v of ["board", "admit", "case", "requests", "patients"]) $("v-" + v).hidden = view !== v;
-  document.querySelectorAll(".subnav a").forEach(a => a.toggleAttribute("aria-current", h.startsWith("admit-") ? a.dataset.nav === "patients" : a.dataset.nav === view));
+  document.querySelectorAll(".subnav a").forEach(a => a.toggleAttribute("aria-current", h.startsWith("admit-") ? a.dataset.nav === "requests" : a.dataset.nav === view));
   document.querySelectorAll(".subnav a[aria-current]").forEach(a => a.setAttribute("aria-current", "page"));
   window.scrollTo(0, 0);
   refresh();
@@ -298,7 +307,8 @@ $("btn-create").onclick = async () => {
   const sid = "case-" + Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, "0")).join("");
   const body = { name: $("f-name").value, age: +$("f-age").value, sex: $("f-sex").value, phone: $("f-phone").value,
     email: $("f-email").value, symptoms: $("f-symptoms").value, pathway: $("f-pathway").value, session_id: sid };
-  if (admitPatient) { body.patient_user_id = admitPatient.id; body.confirm_duplicate = dupConfirmed; }
+  if (admitPatient) { body.patient_user_id = admitPatient.id; body.confirm_duplicate = dupConfirmed;
+    if (admitPatient.status === "pending") body.approve_registration = true; }
   let flow = null;
   try {
     if (!body.name.trim() || !body.symptoms.trim()) throw new Error("Enter the patient's name and complaint.");
@@ -313,32 +323,37 @@ $("btn-create").onclick = async () => {
     await flow.finish(r.error);
     if (r.linked) $("admit-flow").insertAdjacentHTML("beforeend", `<div class="okay">Linked to registered patient: this email belongs to a patient account, so they will see this case when they log in. Please confirm the patient's identity in person.</div>`);
     await new Promise(res => setTimeout(res, r.linked ? 3500 : 1800));     // a moment to see what the agents did
+    if (r.approved) updateRequestBadge().catch(() => {});
     busy = false; location.hash = r.session_id;
     if (r.error) setTimeout(() => { $("run-err").textContent = friendly(r.error); }, 300);
   } catch (e) { if (flow) await flow.finish(e.message); $("create-err").textContent = e.message; }
-  finally { busy = false; $("btn-create").disabled = false; $("btn-create").textContent = "Admit and order tests"; }
+  finally { busy = false; $("btn-create").disabled = false; $("btn-create").textContent = createLabel(); }
 };
 
 /* ---------------- admitting a registered patient ---------------- */
 let admitPatient = null, dupConfirmed = false, walkInDefaults = null;
 const ADMIT_FIELDS = ["f-name", "f-age", "f-sex", "f-phone", "f-email", "f-symptoms"];
+const createLabel = () => admitPatient?.status === "pending" ? "Approve, admit and order tests" : "Admit and order tests";
 async function prepareAdmit(userId) {
   if (!walkInDefaults) walkInDefaults = Object.fromEntries(ADMIT_FIELDS.map(id => [id, $(id).value]));
   admitPatient = null; dupConfirmed = false;
   $("dup-warn").hidden = true; $("create-err").textContent = ""; $("f-email").readOnly = false;
-  $("admit-linked").hidden = true; $("admit-title").textContent = "New admission";
+  $("admit-linked").hidden = true; $("admit-title").textContent = "New admission"; $("btn-create").textContent = createLabel();
   if (!userId) { for (const [id, v] of Object.entries(walkInDefaults)) $(id).value = v; return; }
   try {
     const p = await api(`/api/clinic/patients/${userId}`);
-    if (p.status !== "approved") throw new Error("This registration is not approved yet.");
+    if (!["approved", "pending"].includes(p.status)) throw new Error(`This registration is ${p.status}, so the patient can't be admitted.`);
     admitPatient = p;
-    $("admit-title").textContent = "Admit " + p.full_name;
+    const pending = p.status === "pending";
+    $("admit-title").textContent = (pending ? "Approve and admit " : "Admit ") + p.full_name;
+    $("btn-create").textContent = createLabel();
     $("f-name").value = p.full_name; $("f-age").value = p.age ?? ""; $("f-sex").value = p.sex || "Other";
     $("f-phone").value = p.phone; $("f-email").value = p.email; $("f-email").readOnly = true;
     $("f-symptoms").value = ""; symptomsTouched = false;
     const b = $("admit-linked"); b.hidden = false; b.replaceChildren();
-    b.append(Object.assign(document.createElement("strong"), { textContent: "Registered patient. " }),
-      document.createTextNode(`This case will be linked to ${p.full_name}'s account (${p.email}), so it appears on their care page. Details are filled in from their registration; add the complaint and pathway.`));
+    b.append(Object.assign(document.createElement("strong"), { textContent: pending ? "Registration request. " : "Registered patient. " }),
+      document.createTextNode(`This case will be linked to ${p.full_name}'s account (${p.email}), so it appears on their care page. Details are filled in from their registration; add the complaint and pathway.`
+        + (pending ? " Their registration is approved only when you submit this form. If you leave without submitting, it stays in Registration requests." : "")));
     if (p.open_cases.length) showDuplicate(p.open_cases);
     $("f-symptoms").focus();
   } catch (e) { $("create-err").textContent = e.message; }
@@ -380,22 +395,15 @@ async function renderRequests() {
   const r = await updateRequestBadge(), box = $("requests");
   if (document.activeElement?.closest("#requests .reject")) return;    // don't wipe a reason being typed
   box.replaceChildren();
-  if (!r.requests.length) { box.append(el("p", "none", "No registrations waiting. New online registrations appear here.")); return; }
+  if (!r.requests.length) box.append(el("p", "none", "No registrations waiting. New online registrations appear here."));
   for (const p of r.requests) {
     const [card, acts] = personCard(p, [["Email", p.email], ["Phone", p.phone], ["Date of birth", dateOnly(p.date_of_birth)],
       ["Age", p.age != null ? String(p.age) : "—"], ["Sex", p.sex], ["Registered", dayTime(p.registered_at)]]);
-    const approve = el("button", "btn", "Approve"), admit = el("button", "btn ghost", "Approve and admit"), reject = el("button", "btn danger", "Reject");
-    [approve, admit, reject].forEach(b => b.type = "button");
+    // Approving happens only when the admission form is submitted (see btn-create).
+    const admit = el("a", "btn", "Approve and admit"), reject = el("button", "btn danger", "Reject");
+    admit.href = "#admit-" + p.id; admit.setAttribute("aria-label", "Approve and admit " + p.full_name);
+    reject.type = "button";
     const err = el("div", "note"); err.hidden = true; err.setAttribute("role", "alert");
-    const doApprove = async (thenAdmit) => {
-      approve.disabled = admit.disabled = reject.disabled = true; err.hidden = true;
-      try { await postJSON(`/api/clinic/registrations/${p.id}/approve`, {});
-        updateRequestBadge().catch(() => {});
-        if (thenAdmit) location.hash = "admit-" + p.id; else await renderRequests(); }
-      catch (e) { err.hidden = false; err.textContent = e.message; approve.disabled = admit.disabled = reject.disabled = false; }
-    };
-    approve.onclick = () => doApprove(false);
-    admit.onclick = () => doApprove(true);
     reject.onclick = () => {
       if (card.querySelector(".reject")) return;
       const form = el("div", "reject"), lab = el("label", null, "Reason for rejecting (the patient sees this)"), ta = el("textarea");
@@ -411,26 +419,46 @@ async function renderRequests() {
       };
       form.append(lab, ta, go, cancel); card.insertBefore(form, err); ta.focus();
     };
-    acts.append(approve, admit, reject); card.append(err);
+    acts.append(admit, reject); card.append(err);
     box.append(card);
+  }
+  // Accounts approved earlier (old Approve-only button) that still have no case.
+  const waiting = r.approved_waiting || [], wbox = $("approved-waiting");
+  $("approved-waiting-block").hidden = !waiting.length;
+  wbox.replaceChildren();
+  for (const p of waiting) {
+    const [card, acts] = personCard(p, [["Email", p.email], ["Phone", p.phone], ["Date of birth", dateOnly(p.date_of_birth)],
+      ["Approved", p.approved_at ? dayTime(p.approved_at) + (p.approved_by ? " by " + p.approved_by : "") : "Yes (before approvals were recorded)"]]);
+    const admit = el("a", "btn", "Admit"); admit.href = "#admit-" + p.id;
+    admit.setAttribute("aria-label", "Admit " + p.full_name);
+    acts.append(admit); wbox.append(card);
   }
 }
 
-/* ---------------- registered patients ---------------- */
+/* ---------------- admitted patients ---------------- */
+// Status tag: the case stamp's colour, in the shared tag set (blue stamps use the grey tag).
+const statusTone = (step) => ({ blue: "grey", "red solid": "red" }[(STAMP[step] || ["grey"])[0]] ?? (STAMP[step] || ["grey"])[0]);
 let searchTimer = null;
 $("p-search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderPatients, 250); };
 async function renderPatients() {
   const q = $("p-search").value.trim();
   const rows = await api("/api/clinic/patients" + (q ? "?q=" + encodeURIComponent(q) : "")), box = $("patients");
   box.replaceChildren();
-  if (!rows.length) { box.append(el("p", "none", q ? "No approved patient matches that search." : "No approved registered patients yet.")); return; }
+  if (!rows.length) { box.append(el("p", "none", q ? "No admitted patient matches that search." : "No admitted patients yet.")); return; }
   for (const p of rows) {
-    const [card, acts] = personCard(p, [["Email", p.email], ["Phone", p.phone], ["Age / sex", `${p.age ?? "—"} / ${p.sex || "—"}`],
-      ["Date of birth", dateOnly(p.date_of_birth)]]);
-    if (p.open_cases.length) card.firstChild.append(el("div", "open", `${p.open_cases.length} open case${p.open_cases.length === 1 ? "" : "s"}`));
-    const admit = el("a", "btn", "Admit"); admit.href = "#admit-" + p.id;
-    admit.setAttribute("aria-label", "Admit " + p.full_name);
-    acts.append(admit); box.append(card);
+    const fields = [["Email", p.email || "—"], ["Phone", p.phone || "—"], ["Age / sex", `${p.age ?? "—"} / ${p.sex || "—"}`]];
+    if (p.kind === "registered" || p.date_of_birth) fields.push(["Date of birth", dateOnly(p.date_of_birth)]);
+    const [card, acts] = personCard(p, fields);
+    acts.remove(); card.classList.add("no-acts");
+    const c = p.latest_case, h3 = card.querySelector("h3"), a = el("a", null, p.full_name);
+    a.href = "#" + c.session_id; a.title = "Open the most recent case"; h3.replaceChildren(a);
+    const row = el("div"), dd = el("dd");
+    dd.append(el("span", "flag " + statusTone(c.current_step), STEP_TEXT[c.current_step] || c.current_step));
+    dd.append(document.createTextNode([c.pathway_short, p.case_count > 1 ? `(${p.case_count} cases)` : ""].filter(Boolean).join(" ")));
+    row.append(el("dt", null, "Status"), dd);
+    card.querySelector("dl").append(row);
+    if (p.kind === "walk_in") { const tag = el("div", "chips"); tag.append(el("span", "chip", "Walk-in")); card.firstChild.append(tag); }
+    box.append(card);
   }
 }
 

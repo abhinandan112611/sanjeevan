@@ -1,0 +1,11 @@
+SYNTHETIC REPORT FOR DEMO USE ONLY - NOT A REAL PATIENT
+
+CITY CLINIC LABORATORY - BIOCHEMISTRY (THYROID PROFILE)
+Date collected: 03-11-2026      Date reported: 03-11-2026
+
+Test                         Result      Unit        Reference range
+TSH                          14.8        mIU/L       0.4 - 4.5
+Free T4                      0.6         ng/dL       0.8 - 1.8
+
+Remarks: TSH above and free T4 below reference range. Correlate clinically.
+Verified by: Biochemist (synthetic)

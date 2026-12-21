@@ -59,18 +59,29 @@ def login(ctx, base, email, password):
         raise SystemExit(f"Login failed for {email}: {r.status} {r.text()}")
 
 
-def ensure_patient(browser, base, clinic, person, approve):
+def ensure_patient(browser, base, clinic, person):
+    """Registers the demo patient if needed and makes sure they are admitted (approve and admit
+    when still pending; admit when approved but without a case). Returns their latest case id."""
     ctx = browser.new_context()
     r = ctx.request.post(f"{base}/api/auth/register",
                          data={**person, "password": PATIENT_PW, "confirm_password": PATIENT_PW})
     if r.status not in (200, 409):
         raise SystemExit(f"Register failed: {r.status} {r.text()}")
     ctx.close()
-    if approve:
-        reqs = clinic.request.get(f"{base}/api/clinic/registrations").json()["requests"]
-        for p in reqs:
-            if p["email"] == person["email"]:
-                clinic.request.post(f"{base}/api/clinic/registrations/{p['id']}/approve")
+    people = clinic.request.get(f"{base}/api/clinic/patients", params={"q": person["email"]}).json()
+    me = next((p for p in people if p["email"] == person["email"] and p["kind"] == "registered"), None)
+    if me:
+        return me["latest_case"]["session_id"]
+    regs = clinic.request.get(f"{base}/api/clinic/registrations").json()
+    acc = next(p for p in regs["requests"] + regs["approved_waiting"] if p["email"] == person["email"])
+    print("Admitting the demo patient (runs the coordinator once)...")
+    r = clinic.request.post(f"{base}/api/cases", timeout=180000, data={
+        "name": acc["full_name"], "age": acc["age"], "sex": acc["sex"], "phone": acc["phone"],
+        "email": "", "symptoms": "Cough for 3 weeks, evening fever, night sweats", "pathway": "tb",
+        "patient_user_id": acc["id"], "approve_registration": acc["status"] == "pending"})
+    if not r.ok:
+        raise SystemExit(f"Admit failed: {r.status} {r.text()}")
+    return r.json()["session_id"]
 
 
 def main():
@@ -91,7 +102,7 @@ def main():
         clinic, doctor = api["clinic_staff"], api["doctor"]
 
         # --- demo data
-        ensure_patient(browser, base, clinic, PATIENT, approve=True)
+        sid = ensure_patient(browser, base, clinic, PATIENT)
         # The pending demo patient must still be pending. If someone approved it at the clinic desk,
         # use the next free shot.pendingN@example.com instead.
         pending_emails = {p["email"] for p in clinic.request.get(f"{base}/api/clinic/registrations").json()["requests"]}
@@ -107,17 +118,12 @@ def main():
             # 409: taken, and approved or rejected by someone: try the next address
         reg.close()
         PENDING["email"] = email
-        people = clinic.request.get(f"{base}/api/clinic/patients", params={"q": PATIENT["email"]}).json()
-        me = next(p for p in people if p["email"] == PATIENT["email"])
-        if me["open_cases"]:
-            sid = me["open_cases"][0]["session_id"]
-        else:
-            print("Admitting the demo patient (runs the coordinator once)...")
-            r = clinic.request.post(f"{base}/api/cases", timeout=180000, data={
-                "name": PATIENT["full_name"], "age": me["age"], "sex": PATIENT["sex"], "phone": me["phone"],
-                "email": "", "symptoms": "Cough for 3 weeks, evening fever, night sweats", "pathway": "tb",
-                "patient_user_id": me["id"]})
-            sid = r.json()["session_id"]
+        pending_id = next(p["id"] for p in clinic.request.get(f"{base}/api/clinic/registrations").json()["requests"]
+                          if p["email"] == PENDING["email"])
+        # a case waiting for the doctor's sign-off, for the doctor case page (if there is one)
+        all_cases = clinic.request.get(f"{base}/api/cases").json()
+        review = next((r["session_id"] for r in all_cases if r["current_step"] == "AWAITING_DOCTOR_REVIEW"),
+                      next((r["session_id"] for r in all_cases if r["session_id"] != sid), sid))
         def patient_writes():
             """A fresh unread message for the doctor (the angle brackets must show as plain text)."""
             ctx = browser.new_context()
@@ -151,7 +157,11 @@ def main():
             ("waiting-for-approval", (PENDING["email"], PATIENT_PW), "/patient", "#pending:not([hidden])"),
             ("clinic-requests", STAFF["clinic_staff"], "/clinic#requests", "#requests .person"),
             ("clinic-board", STAFF["clinic_staff"], "/clinic", "#board .col"),
+            ("clinic-patients", STAFF["clinic_staff"], "/clinic#patients", "#patients .person"),
+            ("clinic-approve-admit", STAFF["clinic_staff"], f"/clinic#admit-{pending_id}", "#admit-linked:not([hidden])"),
             ("doctor-unread", STAFF["doctor"], "/doctor", "#q-msgs .ticket .badge"),
+            # after doctor-unread: opening the demo patient's own case would mark their message read
+            ("doctor-case", STAFF["doctor"], f"/doctor#{review}", "#c-name"),
             ("lab", STAFF["lab_staff"], "/lab", "#q-wait"),
         ]
         for dark in ([False] if args.no_dark else [False, True]):

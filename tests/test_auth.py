@@ -31,10 +31,11 @@ async def _register(c, **over) -> httpx.Response:
 
 
 async def _approve(client, email) -> None:
-    """Self-registered patients start pending; clinic staff approve them."""
+    """Self-registered patients start pending; clinic staff approve them (directly in the
+    database here: the app approves only through Approve and admit)."""
     user = await auth.find_user(email)
-    r = await client.clinic.post(f"/api/clinic/registrations/{user.id}/approve")
-    assert r.status_code == 200, r.text
+    staff = auth._account(await auth.find_user(TEST_USERS["clinic"][0]))
+    await auth.set_patient_status(user.id, auth.APPROVED, staff)
 
 
 async def _new_case(client, email="") -> str:
@@ -233,7 +234,6 @@ APIS = [
     ("POST", "/webhooks/follow_up_due", {"json": {"session_id": "{sid}", "check_in": "x"}}, set()),
     # registration approval and admitting registered patients
     ("GET", "/api/clinic/registrations", {}, {"clinic"}),
-    ("POST", "/api/clinic/registrations/999999/approve", {}, {"clinic"}),
     ("POST", "/api/clinic/registrations/999999/reject", {"json": {"reason": "Not a patient here"}}, {"clinic"}),
     ("GET", "/api/clinic/patients", {}, {"clinic"}),
     ("GET", "/api/clinic/patients/999999", {}, {"clinic"}),

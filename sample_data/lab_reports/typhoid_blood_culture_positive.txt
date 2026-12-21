@@ -1,0 +1,14 @@
+SYNTHETIC REPORT FOR DEMO USE ONLY - NOT A REAL PATIENT
+
+CITY CLINIC LABORATORY - MICROBIOLOGY AND HAEMATOLOGY
+Date collected: 01-11-2026      Date reported: 03-11-2026
+
+Test                         Result                     Unit        Reference range
+Blood culture (aerobic)      Salmonella Typhi ISOLATED              No growth
+Susceptibility               Reported separately to the doctor
+Total white cell count       3.6                        x10^9/L     4.0 - 11.0
+Haemoglobin                  11.9                       g/dL        13.0 - 17.0
+Platelet count               142                        x10^9/L     150 - 410
+
+Remarks: Blood culture positive for Salmonella Typhi with mild leucopenia. Correlate clinically.
+Verified by: Microbiologist (synthetic)

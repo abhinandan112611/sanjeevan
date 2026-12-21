@@ -55,10 +55,18 @@ async def person():
     await c.aclose()
 
 
+async def _clinic_account():
+    return auth._account(await auth.find_user(TEST_USERS["clinic"][0]))
+
+
 async def _approve(client, p):
-    r = await client.clinic.post(f"/api/clinic/registrations/{p.id}/approve")
-    assert r.status_code == 200, r.text
-    return r.json()
+    """Approve in the database only, with no case: what the old Approve-only button left behind
+    (existing data). The app itself only approves through Approve and admit."""
+    await auth.set_patient_status(p.id, auth.APPROVED, await _clinic_account())
+
+
+async def _approve_and_admit(client, p, **over):
+    return await _admit(client, p, approve_registration=True, **over)
 
 
 async def _admit(client, p, **over):
@@ -111,16 +119,75 @@ async def test_pending_patient_gets_403_on_case_and_message_apis(client, person)
     assert r.status_code == 303 and r.headers["location"] == "/patient"
 
 
-async def test_approval_gives_access_and_is_audited(client, person, outbox):
-    out = await _approve(client, person)
-    assert out["patient"]["status"] == "approved" and out["patient"]["approved_by"] == TEST_USERS["clinic"][2]
-    assert out["audit"][-1] == {**out["audit"][-1], "action": "approved", "by": TEST_USERS["clinic"][2]}
-    assert (await person.c.get("/api/patient/cases")).status_code == 200
+async def test_approve_only_endpoint_is_gone(client, person):
+    r = await client.clinic.post(f"/api/clinic/registrations/{person.id}/approve")
+    assert r.status_code in (404, 405)
+    assert (await auth.find_user(person.email)).status == "pending"
+    page = (await client.clinic.get("/clinic")).text
+    assert "Approve and admit" in page and 'el("button", "btn", "Approve")' not in page
+    assert "/approve`" not in page and "registrations/${p.id}/approve" not in page
+
+
+async def test_approve_and_admit_approves_with_the_case_and_is_audited(client, person, outbox):
+    r = await _approve_and_admit(client, person)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["approved"] is True and out["linked"] is True
+    sid = out["session_id"]
+    assert (await main.cases.get(sid)).state["patient_account_id"] == person.id
+    u = await auth.find_user(person.email)
+    assert u.status == "approved" and u.approved_by == TEST_USERS["clinic"][2]
+    audit = await auth.account_audit(person.id)
+    assert audit[-1] == {**audit[-1], "action": "approved", "by": TEST_USERS["clinic"][2]}
+    assert [c["session_id"] for c in (await person.c.get("/api/patient/cases")).json()] == [sid]
     page = await person.c.get("/patient")
     assert "Waiting for approval" not in page.text and "My cases" in page.text
-    assert [m["to"] for m in outbox] == [person.email] and "approved" in outbox[0]["subject"]
-    # can't be decided twice
-    assert (await client.clinic.post(f"/api/clinic/registrations/{person.id}/approve")).status_code == 409
+    assert outbox[0]["to"] == person.email and "approved" in outbox[0]["subject"]
+    # no longer a request; can't be approved twice
+    reqs = (await client.clinic.get("/api/clinic/registrations")).json()
+    assert person.id not in [x["id"] for x in reqs["requests"] + reqs["approved_waiting"]]
+    again = await _approve_and_admit(client, person, confirm_duplicate=True)
+    assert again.status_code == 200 and "approved" not in again.json()   # already approved: a plain admit
+
+
+async def test_leaving_the_admission_form_keeps_the_patient_pending(client, person):
+    """Opening the pre-filled form only reads the account; nothing is approved until it is submitted."""
+    pre = await client.clinic.get(f"/api/clinic/patients/{person.id}")
+    assert pre.status_code == 200 and pre.json()["status"] == "pending"
+    assert (await auth.find_user(person.email)).status == "pending"
+    reqs = (await client.clinic.get("/api/clinic/registrations")).json()
+    assert person.id in [x["id"] for x in reqs["requests"]]
+    # an admission without the approve flag (e.g. from an old page) doesn't approve either
+    assert (await _admit(client, person)).status_code == 409
+    assert (await auth.find_user(person.email)).status == "pending"
+    # a failed admission (bad form) doesn't approve
+    assert (await _approve_and_admit(client, person, pathway="nope")).status_code == 422
+    assert (await auth.find_user(person.email)).status == "pending"
+
+
+async def test_approve_and_admit_after_a_reject_opens_no_case(client, person, monkeypatch):
+    """Someone rejects the registration while the form is open: no case, no approval."""
+    before = {s.id for s in await main._all_cases()}
+    real = auth.set_patient_status
+
+    async def rejected_meanwhile(user_id, status, actor, reason=""):
+        await real(user_id, auth.REJECTED, actor, "duplicate registration")
+        return await real(user_id, status, actor, reason)          # now raises: no longer pending
+    monkeypatch.setattr(auth, "set_patient_status", rejected_meanwhile)
+    r = await _approve_and_admit(client, person)
+    assert r.status_code == 409 and "not admitted" in r.json()["detail"]
+    assert {s.id for s in await main._all_cases()} == before
+    assert (await auth.find_user(person.email)).status == "rejected"
+
+
+async def test_approved_accounts_without_a_case_are_listed_to_admit(client, person):
+    await _approve(client, person)                       # old data: approved, no case
+    reqs = (await client.clinic.get("/api/clinic/registrations")).json()
+    assert person.id not in [x["id"] for x in reqs["requests"]]
+    assert person.id in [x["id"] for x in reqs["approved_waiting"]]
+    assert (await _admit(client, person)).status_code == 200
+    reqs = (await client.clinic.get("/api/clinic/registrations")).json()
+    assert person.id not in [x["id"] for x in reqs["approved_waiting"]]
 
 
 async def test_rejection_needs_a_reason_shows_it_and_blocks_access(client, person, outbox):
@@ -154,13 +221,17 @@ async def test_email_is_skipped_quietly_when_not_set_up(client, person, monkeypa
         raise AssertionError("must not send without a key")
     monkeypatch.delenv("RESEND_API_KEY", raising=False)
     monkeypatch.setattr(notify, "send_email", boom)
-    assert (await _approve(client, person))["emailed"] is False
+    r = await _approve_and_admit(client, person)
+    assert r.status_code == 200 and r.json()["approval_emailed"] is False
 
 
 @pytest.mark.parametrize("role", ["doctor", "lab", "patient"])
 async def test_only_clinic_staff_can_approve_reject_or_admit(client, person, role):
     c = client.role(role)
-    assert (await c.post(f"/api/clinic/registrations/{person.id}/approve")).status_code == 403
+    r = await c.post("/api/cases", json={"name": "K", "age": 30, "sex": "Female", "symptoms": "cough",
+                                         "pathway": "tb", "patient_user_id": person.id, "approve_registration": True})
+    assert r.status_code == 403
+    assert (await auth.find_user(person.email)).status == "pending"
     assert (await c.post(f"/api/clinic/registrations/{person.id}/reject", json={"reason": "no reason"})).status_code == 403
     assert (await c.get("/api/clinic/registrations")).status_code == 403
     assert (await c.get(f"/api/clinic/patients/{person.id}")).status_code == 403
@@ -197,13 +268,53 @@ async def test_staff_accounts_are_always_approved():
 # ------------------------------------------------------------------ 2) clinic staff admit registered patients
 
 
-async def test_patients_list_is_searchable_and_shows_only_approved(client, person):
-    assert person.id not in [p["id"] for p in (await client.clinic.get("/api/clinic/patients")).json()]
-    await _approve(client, person)
+async def _patients(client, **params):
+    return (await client.clinic.get("/api/clinic/patients", params=params)).json()
+
+
+async def test_patients_list_shows_only_admitted_and_is_searchable(client, person):
+    assert person.id not in [p["id"] for p in await _patients(client)]
+    await _approve(client, person)                       # approved but not admitted: still not listed
+    assert person.id not in [p["id"] for p in await _patients(client)]
+    sid = (await _admit(client, person)).json()["session_id"]
     for q in ("kiran", person.email.split("@")[0], "98111"):
-        ids = [p["id"] for p in (await client.clinic.get("/api/clinic/patients", params={"q": q})).json()]
-        assert person.id in ids, q
-    assert person.id not in [p["id"] for p in (await client.clinic.get("/api/clinic/patients", params={"q": "zzzz"})).json()]
+        rows = [p for p in await _patients(client, q=q) if p["id"] == person.id]
+        assert len(rows) == 1, q
+    row = rows[0]
+    assert row["kind"] == "registered" and row["case_count"] == 1 and row["date_of_birth"] == DOB
+    assert row["latest_case"] == {**row["latest_case"], "session_id": sid, "current_step": "TESTS_ORDERED",
+                                  "pathway_short": "TB"}
+    assert person.id not in [p["id"] for p in await _patients(client, q="zzzz")]
+
+
+async def test_patients_list_shows_the_latest_case_and_case_count(client, person):
+    first = (await _approve_and_admit(client, person)).json()["session_id"]
+    second = (await _admit(client, person, confirm_duplicate=True)).json()["session_id"]
+    row = next(p for p in await _patients(client) if p["id"] == person.id)
+    assert row["case_count"] == 2 and row["latest_case"]["session_id"] == second != first
+    assert {c["session_id"] for c in row["open_cases"]} == {first, second}
+
+
+async def test_walk_ins_are_listed_once_per_case(client):
+    name = f"Walk In {uuid.uuid4().hex[:6]}"
+    sids = []
+    for _ in range(2):
+        r = await client.clinic.post("/api/cases", json={"name": name, "age": 40, "sex": "Male", "phone": "+91 90000 12345",
+                                                          "symptoms": "cough", "pathway": "tb"})
+        sids.append(r.json()["session_id"])
+    # (the scripted test model registers every case as "Test Patient"; real cases use the desk's details)
+    rows = [p for p in await _patients(client, q="90000") if p["latest_case"]["session_id"] in sids]
+    assert sorted(r["latest_case"]["session_id"] for r in rows) == sorted(sids)
+    assert all(r["kind"] == "walk_in" for r in rows)
+    assert all(r["id"] is None and r["case_count"] == 1 and r["latest_case"]["current_step"] for r in rows)
+
+
+async def test_patients_page_has_no_admit_button_and_names_open_the_case(client):
+    page = (await client.clinic.get("/clinic")).text
+    body = page[page.index("async function renderPatients"):page.index("/* ---------------- refresh loop")]
+    assert '"Admit"' not in body and "#admit-" not in body
+    assert 'a.href = "#" + c.session_id' in body and "const c = p.latest_case" in body
+    assert '"Status"' in body
 
 
 async def test_admit_prefills_from_the_account_and_links_the_case(client, person):
@@ -232,7 +343,7 @@ async def test_admitting_a_patient_with_an_open_case_needs_confirmation(client, 
 
 async def test_pending_patient_cannot_be_admitted_and_walk_in_still_works(client, person):
     r = await _admit(client, person)
-    assert r.status_code == 409 and "Approve" in r.json()["detail"]
+    assert r.status_code == 409 and "Approve and admit" in r.json()["detail"]
     sid = await _walk_in(client)
     assert (await client.clinic.get(f"/api/cases/{sid}")).status_code == 200
 

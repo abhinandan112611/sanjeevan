@@ -3,10 +3,12 @@
 **AI care pathway coordinator.** A long-running, multi-agent AI system that runs a patient's diagnosis-and-treatment
 pathway over days or months, built with Google's Agent Development Kit (ADK).
 
-The engine is disease-agnostic. Five pathways run on it, all defined in one config file
+The engine is disease-agnostic. Ten pathways run on it, all defined in one config file
 (`agents/care_pathway/pathways.json`): **pulmonary tuberculosis** (the main one),
 **community-acquired pneumonia** (reuses the imaging agent), **dengue** (no imaging, daily
-check-ins), **type 2 diabetes** and **hypertension** (no imaging, long-term follow-up).
+check-ins), **type 2 diabetes** and **hypertension** (no imaging, long-term follow-up),
+**malaria**, **typhoid (enteric fever)**, **urinary tract infection**, **iron-deficiency
+anaemia** and **hypothyroidism** (no imaging).
 
 Each person has their own screen: the **clinic desk** (board of every case, admissions,
 case files), the **lab** (sends results, including a photo or PDF of the report), the
@@ -15,6 +17,11 @@ the emails they receive).
 
 > Research prototype for clinical decision support. Not a medical device. All sample
 > lab reports are synthetic.
+>
+> **Pathway content is prototype content.** The tests, follow-up plans, escalation (danger)
+> signs and completion rules in `pathways.json` were written from public-health guidance
+> (ICMR, NCDC, WHO) for this prototype and must be reviewed by a qualified doctor before any
+> real use. Pathways never name medicines or doses: treatment is always the doctor's decision.
 
 ---
 
@@ -113,8 +120,10 @@ uvicorn server.main:app --port 8000
 
 - Log in: http://127.0.0.1:8000/ . You go straight to your own screen: doctor → `/doctor`,
   clinic staff → `/clinic`, lab staff → `/lab`, patient → `/patient`.
-- Patients register at `/register` (it always creates a *patient* account). When the clinic
-  desk admits someone with the same email, the case is linked to that account
+- Patients register at `/register` (it always creates a *patient* account). It stays pending
+  until the clinic desk uses **Approve and admit** under Registration requests: the account is
+  approved only when the admission form is submitted, together with opening the case. When the
+  clinic desk admits a walk-in with the same email, the case is linked to that account
   automatically. Patients without an account still use the private link in their emails.
 - **One login per browser.** To play several roles at once, use separate browser profiles
   or one normal and one private window per role.
@@ -206,7 +215,7 @@ profile or private window (one login per browser): clinic staff, lab staff, doct
 later the patient. Register the patient at `/register` before admitting them, with the
 same email, so their case is linked to their account.
 
-1. **Clinic desk.** Show the board: every case, grouped by who it is waiting for.
+1. **Clinic desk.** Show the dashboard: every case, grouped by who it is waiting for.
    Click *Admit a patient*, type a complaint (e.g. fever, pain behind the eyes, rash),
    click *Suggest from symptoms*: the AI suggests *Dengue* and says why. Accept it, add
    your own email (the one you signed up to Resend with), and admit. The coordinator
@@ -243,7 +252,8 @@ press *Continue*. Record a backup video of this run before the review.
 ```
 agents/care_pathway/
   state_schema.py   steps, idle gates (incl. the doctor's check-in reply), which tools are allowed in which step
-  pathways.json     pathway definitions (TB, pneumonia, dengue, diabetes, hypertension)
+  pathways.json     pathway definitions (TB, pneumonia, dengue, diabetes, hypertension,
+                    malaria, typhoid, UTI, anaemia, hypothyroidism)
   pathways.py       loads and checks pathways.json
   triage.py         suggests a pathway from the presenting complaint
   models.py         Gemini with automatic fallback to other models

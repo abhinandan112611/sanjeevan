@@ -1,0 +1,20 @@
+SYNTHETIC REPORT FOR DEMO USE ONLY - NOT A REAL PATIENT
+
+CITY CLINIC LABORATORY - CLINICAL PATHOLOGY AND MICROBIOLOGY
+Date collected: 01-11-2026      Date reported: 03-11-2026
+
+Urine routine and microscopy
+Test                         Result        Unit        Reference range
+Appearance                   Turbid                    Clear
+Nitrite                      POSITIVE                  Negative
+Leucocyte esterase           POSITIVE                  Negative
+Pus cells                    25-30         /hpf        0 - 5
+Red blood cells              2-4           /hpf        0 - 2
+
+Urine culture and sensitivity
+Organism                     Escherichia coli
+Colony count                 > 100,000     CFU/mL      < 10,000
+Susceptibility               Reported separately to the doctor
+
+Remarks: Significant bacteriuria. Correlate clinically.
+Verified by: Microbiologist (synthetic)

@@ -41,11 +41,13 @@ def suggest_by_keywords(symptoms: str) -> dict:
 
 def _prompt(symptoms: str) -> str:
     options = "\n".join(
-        f"- {p.id}: {p.name}. Tests: {', '.join(p.tests)}." for p in PATHWAYS.values())
+        f"- {p.id}: {p.name}. Typical complaint: {p.example_symptoms or 'not given'}. "
+        f"Tests: {', '.join(p.tests)}." for p in PATHWAYS.values())
     return (
         "You help clinic staff choose which care pathway to start for a new patient. You do not "
         "diagnose. Pick the single best-fitting pathway from the list for the presenting complaint, "
-        "or pathway_id \"none\" if none fits. Give a one-sentence reason that quotes the symptoms "
+        "or pathway_id \"none\" if none fits. Patients often describe vague symptoms (fever, "
+        "tiredness, pain); weigh all of them together rather than one word. Give a one-sentence reason that quotes the symptoms "
         "you relied on, for the staff member to check.\n\n"
         f"Pathways:\n{options}\n\nPresenting complaint: {symptoms}"
     )

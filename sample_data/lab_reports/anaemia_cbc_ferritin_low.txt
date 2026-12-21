@@ -1,0 +1,16 @@
+SYNTHETIC REPORT FOR DEMO USE ONLY - NOT A REAL PATIENT
+
+CITY CLINIC LABORATORY - HAEMATOLOGY AND BIOCHEMISTRY
+Date collected: 03-11-2026      Date reported: 03-11-2026
+
+Test                         Result      Unit        Reference range
+Haemoglobin                  8.9         g/dL        12.0 - 15.5
+Red cell count               3.7         x10^12/L    3.8 - 4.8
+MCV                          68          fL          80 - 100
+MCH                          21          pg          27 - 32
+RDW                          18.5        %           11.5 - 14.5
+Platelet count               410         x10^9/L     150 - 410
+Serum ferritin               6           ng/mL       15 - 150
+
+Remarks: Microcytic hypochromic picture with low ferritin. Correlate clinically.
+Verified by: Pathologist (synthetic)

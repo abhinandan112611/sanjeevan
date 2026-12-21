@@ -4,6 +4,7 @@ Runs offline with the scripted model (tests/scripted_llm.py); emails are capture
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -275,6 +276,64 @@ async def test_triage_endpoint_falls_back_to_rules_without_a_key(client, monkeyp
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     r = (await client.clinic.post("/api/triage", json={"symptoms": "Excessive thirst, frequent urination, tired"})).json()
     assert r["pathway_id"] == "diabetes" and r["source"] == "rules"
+
+
+NEW_PATHWAYS = {
+    "malaria": "Fever with chills and shivering, headache, body ache",
+    "typhoid": "Fever for several days, abdominal pain, weakness",
+    "uti": "Burning urination, frequent urination, lower abdominal pain",
+    "anaemia": "Tiredness, weakness, breathless on exertion, pale skin",
+    "hypothyroidism": "Tired, weight gain, feeling cold, low mood",
+}
+SAMPLES = Path(__file__).parent.parent / "sample_data" / "lab_reports"
+
+
+def test_new_pathways_load_and_validate():
+    pathways = load_pathways()
+    for pid in NEW_PATHWAYS:
+        p = pathways[pid]
+        assert p.requires_imaging is False and p.imaging_focus == ""
+        assert p.tests and p.lab_focus and p.follow_up_plan and p.completion_rule
+        assert len(p.escalation_rules) >= 5 and len(p.triage_keywords) >= 8
+        assert set(p.example_check_ins) == {"on_track", "warning", "finished"}
+        # treatment is the doctor's decision: the example plan names no medicine
+        assert "as per" in p.example_doctor_notes and not re.search(r"\d+\s*mg|tablet of|capsule", p.example_doctor_notes)
+        # a sample lab report the lab page pre-selects (file name starts with the pathway id)
+        reports = [f for f in SAMPLES.glob(f"{pid}_*.txt")]
+        assert len(reports) == 1 and reports[0].read_text().startswith("SYNTHETIC REPORT FOR DEMO USE ONLY")
+
+
+@pytest.mark.parametrize("pid, symptoms", NEW_PATHWAYS.items())
+def test_new_pathways_are_suggested_from_vague_symptoms(pid, symptoms):
+    assert suggest_by_keywords(symptoms)["pathway_id"] == pid
+
+
+async def test_new_pathways_are_offered_to_the_ai_and_on_every_screen(client, monkeypatch):
+    from care_pathway import triage
+    prompt = triage._prompt("fever")
+    for pid in NEW_PATHWAYS:
+        assert f"- {pid}: " in prompt and "Typical complaint:" in prompt
+    for role in ("clinic", "doctor", "lab"):
+        ids = [p["id"] for p in (await client.role(role).get("/api/pathways")).json()]
+        assert set(NEW_PATHWAYS) <= set(ids), role
+    assert {f"{pid}_" for pid in NEW_PATHWAYS} <= {n.split("_")[0] + "_" for n in (await client.lab.get("/api/samples")).json()["lab_reports"]}
+    # the AI suggestion can pick a new pathway too (model stubbed: no network)
+    monkeypatch.setenv("GOOGLE_API_KEY", "test")
+
+    class Resp:
+        text = '{"pathway_id": "typhoid", "confidence": "medium", "reason": "fever for days and abdominal pain"}'
+
+    class Models:
+        async def generate_content(self, **kw):
+            assert "typhoid" in kw["contents"]
+            return Resp()
+
+    class Client:
+        def __init__(self):
+            self.aio = type("A", (), {"models": Models()})()
+    monkeypatch.setattr(triage.genai, "Client", Client)
+    r = (await client.clinic.post("/api/triage", json={"symptoms": NEW_PATHWAYS["typhoid"]})).json()
+    assert r["pathway_id"] == "typhoid" and r["source"].startswith("gemini")
 
 
 @pytest.mark.parametrize("change, message", [
